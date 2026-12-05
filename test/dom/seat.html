@@ -151,19 +151,23 @@ const run = async () => {
   tabs[1].click()
   await frame(); await sleep(60)
   const boxes = [...document.querySelectorAll('.dsh-smooth-chat-switch input')]
-  const before = boxes[0].checked
-  boxes[0].click()
+  // Address the switch by name: the first row is now the seat's own switch, and
+  // a case that pressed whatever came first turned the seat off for every case
+  // after it.
+  const revealBox = document.querySelector('[data-switch="reveal"] input')
+  const before = revealBox.checked
+  revealBox.click()
   await frame(); await sleep(60)
   const kept = readMotion()
   cases.push({
     name: 'a switch moves, is kept, and tells every listener',
-    // Nine: the seven motion switches plus the reasoning level and its accent,
-    // which upstream files under the same card.
-    ok: boxes.length === 9 && kept.reveal === !before && told !== null && told.reveal === !before,
+    // Ten: the three seat rows (the picker, its slider, the slider's accent) plus
+    // the seven motion switches.
+    ok: boxes.length === 10 && kept.reveal === !before && told !== null && told.reveal === !before,
     detail: boxes.length + ' switches, reveal ' + before + ' → ' + kept.reveal + ', listener ' + (told === null ? 'silent' : 'told'),
   })
   stopListening()
-  writeMotion({ reveal: true })
+  writeMotion({ reveal: true, modelPicker: true, effortSlider: true, effortAccent: true })
 
   // 9. The reasoning level: its own word beside the model, its own card, and
   // the slider the theme package draws (effort-slider.ts, ported verbatim).
@@ -224,18 +228,35 @@ const run = async () => {
     // Pressing it opens the level's OWN card, not the model list.
     levelBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
     await frame(); await sleep(160)
-    const card = document.querySelector(".dsh-claude-effort-popover")
-    const track = card?.querySelector(".dsh-claude-effort-track")
+    let card = document.querySelector(".dsh-claude-effort-popover")
+    let track = card?.querySelector(".dsh-claude-effort-track")
     const ticks = card?.querySelectorAll(".dsh-claude-effort-tick").length ?? 0
     cases.push({
       name: "the level opens a card of its own, holding the slider",
       ok: card !== null && card.getAttribute("data-open") === "true" && track !== null && track !== undefined
         && track.getAttribute("role") === "slider" && ticks === 4
-        && document.querySelector("[role=\"listbox\"]") === null,
+        && document.querySelector(".dsh-smooth-chat-panel") === null,
       detail: (card === null ? "no card" : "track " + (track === null || track === undefined ? "absent" : "role=" + track.getAttribute("role")))
         + ", ticks " + ticks
-        + ", model list " + (document.querySelector("[role=\"listbox\"]") === null ? "closed" : "also open")
+        + ", panel " + (document.querySelector(".dsh-smooth-chat-panel") === null ? "closed" : "ALSO OPEN")
     })
+
+    // The other way round: the model panel is open, so the level card is not.
+    trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    await frame(); await sleep(120)
+    const panelNow = document.querySelector(".dsh-smooth-chat-panel")
+    cases.push({
+      name: "opening the model panel closes the level card",
+      ok: panelNow !== null && document.querySelector(".dsh-claude-effort-popover") === null,
+      detail: "panel " + (panelNow === null ? "closed" : "open")
+        + ", card " + (document.querySelector(".dsh-claude-effort-popover") === null ? "closed" : "ALSO OPEN"),
+    })
+    levelBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    await frame(); await sleep(160)
+    // The card was closed and opened again, so it is a new node: the cases below
+    // must hold the one on screen, not the one that was taken down.
+    card = document.querySelector(".dsh-claude-effort-popover")
+    track = card?.querySelector(".dsh-claude-effort-track")
 
     // The top rung is the showpiece: reaching it lights the apex, and the field
     // paints its lattice onto a canvas (matrix.ts, ported verbatim).
@@ -286,6 +307,91 @@ const run = async () => {
     await frame()
     stopEffort()
     effortRoot.unmount()
+    await frame()
+  }
+
+  // 7b. The seat's three rows, as the theme package nests them: the picker at
+  // the top, its slider under it, the slider's accent under that — and a child
+  // is not drawn while its parent is off.
+  {
+    const slots = makeSlots()
+    // The catalog the level cases use, spelled out here: withLevels lives inside
+    // that block, and this case stands outside it.
+    let value = {
+      groups: [{
+        id: "cn",
+        name: "Workbuddy",
+        models: [{
+          id: "deepseek-v4.1-flash",
+          name: "DeepSeek-V4.1-Flash",
+          reasoning: { defaultEffort: "max", efforts: [{ id: "high", name: "High" }, { id: "medium", name: "Medium" }, { id: "low", name: "Low" }, { id: "max", name: "max" }] },
+        }],
+      }],
+      current: { provider: "cn", model: "cn:deepseek-v4.1-flash", reasoningEffort: "max" },
+      status: "ready",
+      error: null,
+    }
+    const store = {
+      getSnapshot: () => value,
+      subscribe(listener) { return () => {} },
+      update(recipe) { value = { ...value }; recipe(value) },
+      setCurrent(current) { value = { ...value, current } },
+    }
+    const services = {
+      slots,
+      modelDirectories: { directoryFor: () => ({ store, load: () => Promise.resolve(store.getSnapshot()), select: () => Promise.resolve({ ok: true }) }) },
+      sessions,
+      sessionsService: sessions,
+    }
+    const ctx = { get: (name) => services[name], effect: () => {}, inject(_names, callback) { callback({ get: (name) => services[name] }); return { dispose() {} } } }
+    const stopRows = installModelSeat(ctx, {})
+    const kit = slots.state.registration.inject("session-rows")
+    const rowsRoot = ReactDOMClient.createRoot(document.getElementById("seat"))
+    rowsRoot.render(React.createElement(slots.state.component, kit))
+    await frame(); await sleep(140)
+    document.querySelector(".dsh-smooth-chat-seat-trigger")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    await frame(); await sleep(60)
+    document.querySelectorAll('[role="tab"]')[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    await frame(); await sleep(60)
+    const rowsOf = () => [...document.querySelectorAll(".dsh-smooth-chat-switch[data-depth]")]
+      .map(node => node.getAttribute("data-switch") + "@" + node.getAttribute("data-depth"))
+    const first = rowsOf().slice(0, 3)
+    cases.push({
+      name: "the seat rows nest under their parent, in the theme package order",
+      ok: first.join(",") === "modelPicker@0,effortSlider@1,effortAccent@2",
+      detail: first.join(", "),
+    })
+
+    // Turning the picker off takes its children with it: a slider cannot be
+    // shown by a seat that is not drawn, and the accent not by a slider that
+    // is not drawn either.
+    const heldBefore = slots.state.holds
+    const releasedBefore = slots.state.released
+    document.querySelector('[data-switch="modelPicker"] input')?.click()
+    await frame(); await sleep(60)
+    const afterOff = rowsOf().filter(name => name.startsWith("modelPicker") || name.startsWith("effort"))
+    cases.push({
+      name: "a child row folds with its parent, and a grandchild with both",
+      ok: afterOff.join(",") === "modelPicker@0",
+      detail: afterOff.join(", ") + " (switch " + readMotion().modelPicker + ")",
+    })
+
+    // And the switch is the seat itself: off hands it back to the host.
+    cases.push({
+      name: "turning the picker off hands the seat back to the host",
+      ok: slots.state.released === releasedBefore + 1 && slots.state.holds === heldBefore,
+      detail: "holds " + slots.state.holds + " (was " + heldBefore + "), released " + slots.state.released + " (was " + releasedBefore + ")",
+    })
+    document.querySelector('[data-switch="modelPicker"] input')?.click()
+    await frame(); await sleep(80)
+    cases.push({
+      name: "turning it on stands in the seat again",
+      ok: slots.state.holds === heldBefore + 1 && readMotion().modelPicker === true,
+      detail: "holds " + slots.state.holds + " (was " + heldBefore + "), switch " + readMotion().modelPicker,
+    })
+    writeMotion({ modelPicker: true, effortSlider: true, effortAccent: true })
+    stopRows()
+    rowsRoot.unmount()
     await frame()
   }
 

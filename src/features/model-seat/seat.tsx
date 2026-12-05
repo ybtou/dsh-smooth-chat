@@ -52,6 +52,8 @@ export interface MotionSettings {
   rowSkip: boolean
   /** A thinking row opens by itself while the model works. */
   reasoningAutoOpen: boolean
+  /** This plugin draws the model seat; off hands it back to the host. */
+  modelPicker: boolean
   /** The reasoning level sits beside the model, with its slider. */
   effortSlider: boolean
   /** The level wears the ladder's colour instead of the resting ink. */
@@ -66,6 +68,7 @@ export const DEFAULT_MOTION: MotionSettings = {
   caret: true,
   rowSkip: true,
   reasoningAutoOpen: false,
+  modelPicker: true,
   effortSlider: true,
   effortAccent: true,
 }
@@ -79,9 +82,44 @@ const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [
   { key: 'caret', label: '光标滑动', hint: '输入框的光标跟随移动' },
   { key: 'rowSkip', label: '长会话优化', hint: '屏外的行跳过排版' },
   { key: 'reasoningAutoOpen', label: '思考自动展开', hint: '模型思考时自动打开思考行；关掉则保持折叠' },
-  { key: 'effortSlider', label: '推理等级滑块', hint: '在输入区工具栏显示推理等级按钮与调节滑块。' },
-  { key: 'effortAccent', label: '推理等级强调色', hint: '等级名按阶梯的强弱上色，而不是用正文色。' },
 ]
+
+/**
+ * The seat's own rows, as the theme package lists them in its Composer tab:
+ * one top-level switch and two children that fold with their parent. A child
+ * is not drawn while its parent is off — the slider cannot be shown by a seat
+ * that is not drawn, and the accent cannot be shown by a slider that is not.
+ */
+const SEAT_ROWS: { key: keyof MotionSettings, label: string, hint?: string, parent?: keyof MotionSettings }[] = [
+  { key: 'modelPicker', label: '重绘模型选择器' },
+  { key: 'effortSlider', label: '推理等级滑块', hint: '在输入区工具栏显示推理等级按钮与调节滑块。', parent: 'modelPicker' },
+  { key: 'effortAccent', label: '推理等级强调色', parent: 'effortSlider' },
+]
+
+/** How deep a row sits under its parent: 0 at the top level, 1 under it, 2 under that. */
+function depthOf(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number]): number {
+  let depth = 0
+  let parent = row.parent
+  while (parent !== undefined && depth < 2) {
+    depth += 1
+    parent = rows.find(item => item.key === parent)?.parent
+  }
+  return depth
+}
+
+/**
+ * Whether a row is drawn: every ancestor must be on. A grandchild folds with
+ * the grandparent too — the accent cannot be shown by a slider that is not
+ * drawn, and that slider is not drawn while the seat it belongs to is off.
+ */
+function rowShown(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number], settings: MotionSettings): boolean {
+  let parent = row.parent
+  while (parent !== undefined) {
+    if (!settings[parent]) return false
+    parent = rows.find(item => item.key === parent)?.parent
+  }
+  return true
+}
 
 /** The catalog's models flattened to what a row needs. */
 function rowsOf(groups: readonly ModelGroup[]) {
@@ -216,10 +254,10 @@ export function ModelSeat(props: SeatKit) {
         type="button"
         className="dsh-smooth-chat-seat-trigger"
         aria-haspopup="dialog"
-        aria-expanded={open !== null}
+        aria-expanded={open === 'models' || open === 'settings'}
         disabled={!available}
         title={available ? '模型与动效设置' : '子代理会话不能选择模型'}
-        onClick={() => setOpen(open === null ? 'models' : null)}
+        onClick={() => setOpen(open === 'models' ? null : 'models')}
       >
         <span className="dsh-smooth-chat-seat-label">{props.resolveText(label)}</span>
       </button>
@@ -240,7 +278,10 @@ export function ModelSeat(props: SeatKit) {
           <EffortCard reading={reading} pick={(levelId) => chooseEffort(levelId)} />
         </div>
       )}
-      {open !== null && (
+      {/* One card at a time: the effort card is its own surface, so the panel
+          stands only for its two pages. Rendering it for the effort card too
+          put the switches page beside the slider. */}
+      {(open === 'models' || open === 'settings') && (
         <div className="dsh-smooth-chat-panel" role="dialog" aria-label="模型与动效设置">
           <div className="dsh-smooth-chat-panel-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={open === 'models'} onClick={() => setOpen('models')}>模型</button>
@@ -268,8 +309,21 @@ export function ModelSeat(props: SeatKit) {
             </div>
           ) : (
             <div className="dsh-smooth-chat-panel-body">
+              {SEAT_ROWS.map(item => (!rowShown(SEAT_ROWS, item, settings) ? null : (
+                <label className="dsh-smooth-chat-switch" data-switch={item.key} data-depth={depthOf(SEAT_ROWS, item)} key={item.key}>
+                  <span className="dsh-smooth-chat-switch-text">
+                    <span className="dsh-smooth-chat-switch-label">{item.label}</span>
+                    {item.hint !== undefined && <span className="dsh-smooth-chat-switch-hint">{item.hint}</span>}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={settings[item.key]}
+                    onChange={() => toggle(item.key)}
+                  />
+                </label>
+              )))}
               {SWITCHES.map(item => (
-                <label className="dsh-smooth-chat-switch" key={item.key}>
+                <label className="dsh-smooth-chat-switch" data-switch={item.key} data-depth={0} key={item.key}>
                   <span className="dsh-smooth-chat-switch-text">
                     <span className="dsh-smooth-chat-switch-label">{item.label}</span>
                     <span className="dsh-smooth-chat-switch-hint">{item.hint}</span>

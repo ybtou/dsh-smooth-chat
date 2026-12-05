@@ -193,6 +193,23 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-switch input {
   flex: none;
 }
 
+/* A child row belongs to the row above it: it indents behind a quiet vertical
+   rule so the parent scope reads at a glance (the theme package indents its
+   own sub-rows 8px with a 1.5px rule, and a second level 22px). */
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch[data-depth='1'] {
+  margin-left: 8px;
+  padding: 6px 0 10px 14px;
+  border-left: 1.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
+  border-radius: 0 6px 6px 0;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch[data-depth='2'] {
+  margin-left: 22px;
+  padding: 6px 0 10px 14px;
+  border-left: 1.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
+  border-radius: 0 6px 6px 0;
+}
+
 /* ---------- the level's own card ---------- */
 /* The ported sheet gives this card `position: fixed` because the theme package
    places it with positionAnchoredPopover. This plugin has no such placer: the

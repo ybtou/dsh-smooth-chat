@@ -3,7 +3,7 @@ import type { Ui } from '../../core/feature'
 import type { ModelDirectoriesService, ModelSelection, SessionsService, SlotHandle, SlotsService } from '../../contracts/slots'
 import { ModelSeat } from './seat'
 import type { SeatKit } from './seat'
-import { motionSettingsKit } from './settings'
+import { motionSettingsKit, readMotion, subscribeMotion } from './settings'
 
 /** The seat the host puts its own model button in; this entry stands in the same one. */
 const MODEL_SEAT = 'conversation.input.model'
@@ -29,12 +29,13 @@ export function install(ctx: HostContext, _ui: Ui) {
    * how a host happens to clean a scope.
    */
   let held: SlotHandle | null = null
+  /** Registers the entry again after the seat was handed back; null until the scope is there. */
+  let standIn: (() => SlotHandle) | null = null
   const fiber = ctx.inject(['slots', 'modelDirectories'], (scope) => {
     const slots = scope.get('slots') as SlotsService | undefined
     const models = scope.get('modelDirectories') as ModelDirectoriesService | undefined
     if (slots === undefined || slots === null || models === undefined || models === null) return
-    slots.inject(MODEL_SEAT, () => {
-      held = slots.register({
+    standIn = () => slots.register({
         name: MODEL_SEAT,
         locale: LOCALE_NAMESPACE,
         // LOWER wins the seat and is the one drawn; the host's own model button
@@ -64,12 +65,28 @@ export function install(ctx: HostContext, _ui: Ui) {
           if (available) directory.load().catch(() => {})
           return kit as unknown as Record<string, unknown>
         },
-      }, ModelSeat as never)
-    })
+    }, ModelSeat as never)
+    slots.inject(MODEL_SEAT, () => { if (readMotion().modelPicker) held = standIn?.() ?? null })
   })
+  /**
+   * The switch is the seat itself: turning it off hands the seat back, so the
+   * host draws its own model button again and anything a third party injected
+   * there stays reachable. Turning it on stands this plugin in the seat again.
+   */
+  const apply = (on: boolean) => {
+    if (!on) {
+      held?.release()
+      held = null
+    } else if (held === null) {
+      held = standIn?.() ?? null
+    }
+  }
+  const stopListening = subscribeMotion((next) => apply(next.modelPicker))
   return () => {
+    stopListening()
     held?.release()
     held = null
+    standIn = null
     fiber?.dispose()
   }
 }

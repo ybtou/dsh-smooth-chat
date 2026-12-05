@@ -32,12 +32,6 @@ export interface MotionSettings {
   rowSkip: boolean
   /** A thinking row opens by itself while the model works. */
   reasoningAutoOpen: boolean
-  /** This plugin draws the model seat; off hands it back to the host. */
-  modelPicker: boolean
-  /** The reasoning level sits beside the model, with its slider. */
-  effortSlider: boolean
-  /** The level wears the ladder's colour instead of the resting ink. */
-  effortAccent: boolean
 }
 
 export const DEFAULT_MOTION: MotionSettings = {
@@ -53,9 +47,6 @@ export const DEFAULT_MOTION: MotionSettings = {
   caret: true,
   rowSkip: true,
   reasoningAutoOpen: false,
-  modelPicker: true,
-  effortSlider: true,
-  effortAccent: true,
 }
 
 const STORAGE_KEY = PACKAGE_NAME + ':motion'

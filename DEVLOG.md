@@ -2,6 +2,47 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.25 — 2026-12-06
+
+### 第 2 步：删掉重绘模型选择器、推理等级滑块与强调色，以及设置页
+
+按用户要求，**连设置界面一起删**：图里那三行（重绘模型选择器 / 推理等级滑块 / 推理等级强调色）以及承载它们的那一页都不再有。
+
+### 删掉的
+
+| 项 | 量 |
+| --- | --- |
+| `src/features/model-seat/` 整个目录 | 28 个文件 / 4304 行（含 245 KB 的 `brand-data.generated.ts`） |
+| `settings-tab.tsx` 与 `settings.plugins.tab` 的注册 | 设置页本身 |
+| `assets/`（43 个厂商标识 SVG + `model-brands.json`） | 44 个文件 / 236 KB |
+| `scripts/gen-brand-data.mjs` | 只服务于上面那个生成文件 |
+| `test/ladder.test.ts`、`test/model-sections.test.ts` | 14 例 |
+| `test/dom/seat.html` + entry + bundle | 28 例 |
+| `MotionSettings` 的 `modelPicker` / `effortSlider` / `effortAccent` | 三个键 |
+
+`NOTICE.md` 里那条厂商标识归属声明改为「已移除，不再需要」——留着会指向不存在的文件。
+
+### 留下的
+
+`src/core/switches.ts`（上一提交搬出来的）继续存在：8 个开关仍在门控特性。**但它们从此没有界面。**
+
+### 后果（必须说清）
+
+- **模型选择器回到宿主自己的**：`conversation.input.model` 座位让出去，`seat-ledger.ts` 的让位判定一并消失。
+- **开关没有 UI 了**：8 个开关按 `DEFAULT_MOTION` 取值。`answerAnchor`（答案开始处接管阅读位置）与 `reasoningAutoOpen`（思考自动展开）默认 `false`，从此永久关闭——它们原本只能从面板打开。已写进 `localStorage` 的 `dsh-smooth-chat:motion` 仍然生效，要改只能手动编辑那条记录。
+- 淡入、滑行、折叠、光标、长会话优化、发送动画的代码与样式**一行未动**。
+
+### 规模与验证
+
+| | 前 | 后 |
+| --- | --- | --- |
+| `lib/client.js` | 623792 B | **258694 B**（-58.5%） |
+| 特性数 | 9 | 8 |
+| `npm test` | 51 | **37** |
+| `npm run test:dom` | 82 | **54** |
+
+typecheck 通过；`dead-scan` 已列出因这次删除而变死的导出（`OFFICIAL_MODEL_GROUP` / `ACCOUNT_MODEL_GROUP` / `motionSettingsKit` / `buildElement` / `setAttributeIfChanged` / `MODEL_EFFORT_*` / `withoutTransition` / `subscribePageHidden`）——按 §4 单独一个提交清理，不混在这一刀里。
+
 ## 0.4.24 — 2026-12-06
 
 ### 第 1 步：把开关存储搬出 model-seat（纯搬迁，行为不变）

@@ -27,7 +27,6 @@ const PAGES = [
   { page: 'flight.html', entry: 'flight-entry.ts', bundle: 'flight.js' },
   { page: 'marker.html', entry: 'marker-entry.ts', bundle: 'marker.js' },
   { page: 'overload.html', entry: 'overload-entry.ts', bundle: 'overload.js' },
-  { page: 'seat.html', entry: 'seat-entry.ts', bundle: 'seat.js' },
 ]
 const PORT = Number(process.env.DOM_TEST_PORT ?? 9450)
 const BROWSERS = [

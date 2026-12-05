@@ -118,6 +118,47 @@ const run = async () => {
     })
   }
 
+  // 4b. The host rewrites the block it is still writing: one childList record,
+  // one text node out, one in. The prefix must run THROUGH the replaced node's
+  // characters — stopping at it made the whole tail of the answer look
+  // rewritten, which the diff budget then dropped, so an answer written this way
+  // never faded at all.
+  {
+    const node = container()
+    await sleep(30)
+    scan(null)
+    painted = []
+    const seen = []
+    const watch = new MutationObserver(records => { seen.push(...records) })
+    watch.observe(node, { childList: true, subtree: true, characterData: true })
+    // The index must need a rebuild for this to be the shape that matters: the
+    // scanner extends its index only for a batch that grew the tail node, and a
+    // replaced node is what the host does while it writes a block.
+    node.appendChild(document.createTextNode('先补一个节点，让索引的尾巴换掉。'))
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'childList', target: node, addedNodes: [node.lastChild], removedNodes: [] }]]]))
+    const next = (node.textContent ?? '') + '接着写下来的新内容。'
+    node.replaceChildren(document.createTextNode(next))
+    await sleep(30)
+    const records = [...seen, ...watch.takeRecords()]
+    watch.disconnect()
+    scan(new Set([node]), new Map([[node, records]]))
+    // The whole point is WHICH characters were queued: the new tail, and only
+    // it. Counting segments was not enough — the old code dropped the batch at
+    // the diff budget and this case still passed, because a batch with no
+    // segments and a batch with the right ones both paint once.
+    const runs = state.liveRuns.map(run => ({ start: run.start, end: run.start + run.length }))
+    const text = node.textContent ?? ''
+    const tail = text.indexOf('接着写下来的新内容。')
+    const covered = runs.filter(run => run.start >= tail).reduce((sum, run) => sum + (run.end - run.start), 0)
+    cases.push({
+      name: 'a batch that replaces the text node fades exactly its new characters',
+      ok: runs.length > 0 && tail > 0 && covered === '接着写下来的新内容。'.length,
+      detail: 'records ' + records.map(r => r.type + ':' + r.addedNodes.length + '+' + r.removedNodes.length).join('|')
+        + ', runs ' + JSON.stringify(runs) + ', tail at ' + tail + ', covered ' + covered,
+    })
+  }
+
   // 5. A batch that arrives after a long gap is still an ordinary batch. The
   // engine used to call it overloaded because the gap to the previous batch was
   // over a tenth of a second — which on a host that shows one tool call at a

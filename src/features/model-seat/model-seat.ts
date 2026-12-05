@@ -4,19 +4,27 @@ import type { ModelDirectoriesService, ModelSelection, SessionsService, SlotHand
 import { ModelSeat } from './seat'
 import type { SeatKit } from './seat'
 import { motionSettingsKit, readMotion, subscribeMotion } from './settings'
+import { MotionSettingsTab } from './settings-tab'
 
 /** The seat the host puts its own model button in; this entry stands in the same one. */
 const MODEL_SEAT = 'conversation.input.model'
 /** The locale namespace this entry's text is bound to. */
 const LOCALE_NAMESPACE = 'dsh-smooth-chat'
+/**
+ * The host's one seat for plugin pages: the tabs under 'Plug-in views' in its
+ * settings dialog. A plugin stands here the same way it stands anywhere else,
+ * and it is the only place that stays reachable when the composer's model seat
+ * is handed back to the host.
+ */
+const PLUGIN_TAB = 'settings.plugins.tab'
 
 /**
  * The composer's model seat and this plugin's switches, as one entry.
  *
- * The host's settings page opens no extension point (there is no tab registry,
- * no contribution table), so the switches cannot live there. They live where
- * the model does: the seat the reader already opens to change models, whose
- * panel has two pages — the catalog, and the switches.
+ * The switches live in two places, and both are needed. The seat's own panel
+ * carries them beside the catalog, which is where a reader changes them while
+ * they work; the host's settings dialog carries a page of their own, which is
+ * what survives turning the seat back over to the host.
  */
 export function install(ctx: HostContext, _ui: Ui) {
   // Without the seat registry or the catalog there is nothing to stand in: the
@@ -31,6 +39,8 @@ export function install(ctx: HostContext, _ui: Ui) {
   let held: SlotHandle | null = null
   /** Registers the entry again after the seat was handed back; null until the scope is there. */
   let standIn: (() => SlotHandle) | null = null
+  /** The settings page's own place in the host's dialog. */
+  let tab: SlotHandle | null = null
   const fiber = ctx.inject(['slots', 'modelDirectories'], (scope) => {
     const slots = scope.get('slots') as SlotsService | undefined
     const models = scope.get('modelDirectories') as ModelDirectoriesService | undefined
@@ -67,6 +77,19 @@ export function install(ctx: HostContext, _ui: Ui) {
         },
     }, ModelSeat as never)
     slots.inject(MODEL_SEAT, () => { if (readMotion().modelPicker) held = standIn?.() ?? null })
+    // The switches keep a home of their own: the host's settings dialog,
+    // where a plugin page is a tab. Without it, turning the seat switch off
+    // would take the only way to turn it back on.
+    slots.inject(PLUGIN_TAB, () => {
+      tab = slots.register({
+        name: PLUGIN_TAB,
+        id: 'dsh-smooth-chat',
+        order: 20,
+        label: () => 'dsh-smooth-chat',
+        locale: LOCALE_NAMESPACE,
+        inject: () => ({ settings: motionSettingsKit }),
+      }, MotionSettingsTab as never)
+    })
   })
   /**
    * The switch is the seat itself: turning it off hands the seat back, so the
@@ -86,6 +109,8 @@ export function install(ctx: HostContext, _ui: Ui) {
     stopListening()
     held?.release()
     held = null
+    tab?.release()
+    tab = null
     standIn = null
     fiber?.dispose()
   }

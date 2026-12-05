@@ -24,6 +24,12 @@ export type SlotChildDeclaration =
 export interface SlotRegistration {
   /** The seat this entry stands in; the same key the caller injected at. */
   name: string
+  /** A list slot names each entry by its id; a single slot lets the seat decide. */
+  id?: string
+  /** The entry's word in a list (the host resolves a function per locale). */
+  label?: string | (() => string)
+  /** Where the entry stands among its slot's entries: lower first. */
+  order?: number
   /** The locale namespace the entry's text is bound to. */
   locale: string
   /** The children this entry renders through the host's renderer. */

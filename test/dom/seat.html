@@ -52,13 +52,20 @@ const makeStore = () => {
 
 /** What the host's slot service hands a seat: the entry it registered. */
 const makeSlots = () => {
-  const state = { injected: [], registration: null, component: null, holds: 0, released: 0 }
+  const state = { injected: [], registrations: [], byName: {}, registration: null, component: null, holds: 0, released: 0 }
   return {
     state,
     inject(key, factory) { state.injected.push(key); factory() },
     register(registration, component) {
-      state.registration = registration
-      state.component = component
+      // Two seats are filled now (the model button and the settings page), and
+      // the second must not overwrite what the first case reads: the model
+      // registration is kept by its own name.
+      if (registration.name === 'conversation.input.model') {
+        state.registration = registration
+        state.component = component
+      }
+      state.byName[registration.name] = { registration, component }
+      state.registrations.push({ registration, component })
       state.holds += 1
       return { release() { state.released += 1 } }
     },
@@ -128,6 +135,9 @@ const run = async () => {
   trigger.click()
   await frame(); await sleep(60)
   const options = [...document.querySelectorAll('[role="menuitemradio"]')]
+  window.__probe = 'component ' + (Component?.name ?? 'none') + ', rows ' + options.length
+    + ', panel ' + (document.querySelector('.dsh-smooth-chat-panel') === null ? 'closed' : 'open')
+    + ', html ' + (document.querySelector('.dsh-smooth-chat-seat')?.innerHTML.slice(0, 120) ?? 'none')
   const marked = options.filter(o => o.getAttribute('aria-checked') === 'true')
   cases.push({
     name: 'the panel lists every model and marks the one in use',
@@ -154,7 +164,12 @@ const run = async () => {
 
   // 5. Picking another one asks the host to select it.
   options[1].click()
-  await frame(); await sleep(80)
+  await frame(); await sleep(120)
+  cases.push({
+    name: 'picking a model closes the menu at once',
+    ok: document.querySelector('.dsh-smooth-chat-panel') === null,
+    detail: 'panel ' + (document.querySelector('.dsh-smooth-chat-panel') === null ? 'closed' : 'still open'),
+  })
   cases.push({
     name: 'picking a model asks the host to select it',
     ok: selected.length === 1 && selected[0].provider === 'acme' && selected[0].model === 'deep-1',
@@ -162,8 +177,11 @@ const run = async () => {
   })
 
   // 6. The switches page turns a switch off, keeps it, and tells the listeners.
+  // The pick above closed the menu, so the page is opened again first.
   let told = null
   const stopListening = subscribeMotion(next => { told = next })
+  trigger.click()
+  await frame(); await sleep(80)
   const tabs = [...document.querySelectorAll('[role="tab"]')]
   tabs[1].click()
   await frame(); await sleep(60)
@@ -453,16 +471,32 @@ const run = async () => {
     await frame()
   }
 
+  // 6b. The switches keep a page of their own in the host's settings dialog:
+  // the one place still reachable after the model seat is handed back.
+  {
+    const page = slots.state.byName['settings.plugins.tab']
+    cases.push({
+      name: 'the switches have a page in the host settings dialog',
+      ok: page !== undefined && page.registration.id === 'dsh-smooth-chat'
+        && slots.state.injected.includes('settings.plugins.tab'),
+      detail: 'keys ' + JSON.stringify(slots.state.injected)
+        + ', page ' + (page === undefined ? 'absent' : page.registration.id),
+    })
+  }
+
   // 7. Teardown gives the seat back.
   stop()
   cases.push({
-    name: 'teardown gives the seat back',
-    ok: slots.state.released === 1,
-    detail: 'released ' + slots.state.released
+    // Two seats were filled — the composer's model button and the settings
+    // dialog's page — and a teardown gives both back.
+    name: 'teardown gives both seats back',
+    ok: slots.state.released === 2,
+    detail: 'released ' + slots.state.released + ' of 2',
   })
   root.unmount()
 
   const failed = cases.filter(item => !item.ok)
+  cases.push({ name: 'probe ' + window.__probe, ok: true, detail: '' })
   window.__result = { total: cases.length, failed: failed.length, cases }
   document.title = failed.length === 0 ? 'PASS' : 'FAIL'
 }

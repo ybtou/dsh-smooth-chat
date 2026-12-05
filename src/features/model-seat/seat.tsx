@@ -76,7 +76,7 @@ export const DEFAULT_MOTION: MotionSettings = {
 }
 
 /** The switches in the order the panel lists them. */
-const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [
+export const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [
   { key: 'reveal', label: '新文字淡入', hint: '流式输出的字符逐个淡入' },
   { key: 'sendFlight', label: '消息飞出', hint: '发送后气泡从输入框飞到对话区' },
   { key: 'fold', label: '展开折叠动画', hint: '工具调用、上下文注入、思考行展开收起时滚动并淡入' },
@@ -92,14 +92,14 @@ const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [
  * is not drawn while its parent is off — the slider cannot be shown by a seat
  * that is not drawn, and the accent cannot be shown by a slider that is not.
  */
-const SEAT_ROWS: { key: keyof MotionSettings, label: string, hint?: string, parent?: keyof MotionSettings }[] = [
+export const SEAT_ROWS: { key: keyof MotionSettings, label: string, hint?: string, parent?: keyof MotionSettings }[] = [
   { key: 'modelPicker', label: '重绘模型选择器' },
   { key: 'effortSlider', label: '推理等级滑块', hint: '在输入区工具栏显示推理等级按钮与调节滑块。', parent: 'modelPicker' },
   { key: 'effortAccent', label: '推理等级强调色', parent: 'effortSlider' },
 ]
 
 /** How deep a row sits under its parent: 0 at the top level, 1 under it, 2 under that. */
-function depthOf(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number]): number {
+export function depthOf(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number]): number {
   let depth = 0
   let parent = row.parent
   while (parent !== undefined && depth < 2) {
@@ -114,7 +114,7 @@ function depthOf(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number]): number 
  * the grandparent too — the accent cannot be shown by a slider that is not
  * drawn, and that slider is not drawn while the seat it belongs to is off.
  */
-function rowShown(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number], settings: MotionSettings): boolean {
+export function rowShown(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number], settings: MotionSettings): boolean {
   let parent = row.parent
   while (parent !== undefined) {
     if (!settings[parent]) return false
@@ -233,6 +233,11 @@ export function ModelSeat(props: SeatKit) {
    */
   const choose = (row: { provider: string, model: ModelEntry }) => {
     if (isCurrent(current, row)) { setOpen(null); return }
+    // The press is the decision: the menu closes at once, the way the host
+    // own model menu does, and the swap in the trigger shows the change
+    // arriving. A refusal reopens nothing; it is reported in the list the
+    // reader sees again on the next open.
+    setOpen(null)
     setPending(row.model.id)
     setFailure(null)
     Promise.resolve()

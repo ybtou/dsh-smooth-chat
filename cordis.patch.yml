@@ -1,0 +1,6 @@
+# The one row this package adds to the web roster. The client half carries every
+# behaviour; the host half exists so the package has a host fiber the roster
+# entry attaches to.
+- insert:
+    - id: ui-smooth-chat
+      name: 'dsh-smooth-chat'

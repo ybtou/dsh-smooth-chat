@@ -1,0 +1,301 @@
+import { STREAMING_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
+import { extendRevealSnapshot, revealEntryAt, revealTextSlice } from './reveal-text'
+import { addedCharacterRanges, matchedCharacters } from './diff/match'
+import { commonPrefix, commonSuffix } from './diff/text'
+import {
+  CHAT_REVEAL_ACTIVE_LIMIT,
+  CHAT_REVEAL_BURST_LIMIT,
+  CHAT_REVEAL_FIRST_SIGHT_LIMIT,
+  CHAT_REVEAL_MS,
+  CHAT_REVEAL_REWRITE_DIFF_BUDGET,
+} from './reveal-params'
+import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
+import { revealStagger } from './reveal-stagger'
+import type { RunColourPublisher } from './reveal-colour'
+
+/** What a scan needs from the rest of the engine: the colour it publishes and the repaint it forces. */
+interface RevealScanHooks {
+  runColour: RunColourPublisher
+  paint: (now: number, fromFrame: boolean, fresh?: readonly RevealRun[]) => void
+  accepts?: (container: Element) => boolean
+}
+
+/**
+ * The scan's entry point, with the engine's segments and snapshots in `state`.
+ *
+ * @param state - the engine's state; this module writes its segments and snapshots.
+ * @param hooks - the colour publisher and the paint a scan forces.
+ * @returns scan.
+ */
+export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) {
+  const { paint, runColour } = hooks
+
+  /**
+   * Compare the streaming containers against their last snapshots and queue
+   * the characters that just appeared.
+   * @param only - look at these containers alone (the ones this batch of
+   *     mutations touched); null looks at every container on the page and
+   *     drops the ones that are gone.
+   */
+  return (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>) => {
+    const now = performance.now()
+    let containers: Element[]
+    if (only === null) {
+      containers = [...document.querySelectorAll(STREAMING_SELECTOR)].filter(container => hooks.accepts?.(container) ?? true)
+      // Containers no longer streaming lose their snapshots and their
+      // segments: a snapshot holds the message's text nodes (and the text they
+      // carried when it was read), so a finished answer would otherwise stay
+      // reachable through this engine for the rest of the session.
+      const live = new Set(containers)
+      const vanished = new Set<Element>()
+      for (const gone of state.liveContainers) {
+        if (live.has(gone)) continue
+        state.textSnapshots.delete(gone)
+        vanished.add(gone)
+      }
+      if (vanished.size > 0) {
+        // Compacted in place, not spliced one removal at a time: a segment
+        // count runs into the thousands, and a splice moves every later
+        // element (reveal-paint.ts says the same of its own pass).
+        let kept = 0
+        for (let index = 0; index < state.liveRuns.length; index += 1) {
+          const run = state.liveRuns[index]
+          if (run === undefined || vanished.has(run.container)) continue
+          state.liveRuns[kept] = run
+          kept += 1
+        }
+        state.liveRuns.length = kept
+      }
+      state.liveContainers = containers
+    } else {
+      containers = [...only].filter(container => container.isConnected && container.matches(STREAMING_SELECTOR) && (hooks.accepts?.(container) ?? true))
+      for (const container of containers) if (!state.liveContainers.includes(container)) state.liveContainers.push(container)
+    }
+    if (state.baselinePending) {
+      for (const container of containers) state.historyContainers.add(container)
+      state.baselinePending = false
+    }
+    if (containers.length === 0) return
+    /** The main thread is busy and the engine has given way: snapshots are still updated, the batch just does not fade. */
+    const yielding = now < state.yieldUntil
+    /** The segments this scan created, grouped so the stagger can be handed out per batch. */
+    const createdRuns: RevealRun[] = []
+    for (const container of containers) {
+      const batchStart = createdRuns.length
+      const previous = state.textSnapshots.get(container)
+      const beforeLength = previous?.length ?? 0
+      const records = changes?.get(container)
+      // A batch that only grew the tail or opened blocks past the end of the
+      // message extends the index where it stands (reveal-text.ts holds the
+      // conditions). Without that, every batch closing a heading, a list item or
+      // a table row — the shape of a summary, and the reason those stream worse
+      // than a paragraph — re-walks the whole answer, which is the one cost here
+      // that grows with how much text is already on screen.
+      const reused = extendRevealSnapshot(previous, records)
+      const entries: RevealTextEntry[] = reused?.entries ?? []
+      let length = reused?.length ?? 0
+      if (reused === null) {
+        // Structural changes rebuild the index; tail-only text mutations keep it.
+        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+        let node = walker.nextNode()
+        while (node !== null) {
+          const textNode = node as Text
+          const data = textNode.data
+          entries.push({ node: textNode, start: length, data })
+          length += data.length
+          node = walker.nextNode()
+        }
+      }
+      state.textSnapshots.set(container, { length, entries })
+
+      // The first sight of this container. One that was on the page when the
+      // engine installed is history; one that appears already long (a session
+      // switch, a page of history mounting) counts as history too. Only one
+      // that appeared after install without much text — a new answer — has its
+      // opening characters counted as new.
+      if (previous === undefined && (state.historyContainers.has(container) || length > CHAT_REVEAL_FIRST_SIGHT_LIMIT)) continue
+
+      // This batch's two stable stretches: segments inside the common prefix
+      // keep their place, ones inside the common suffix move as a whole, and
+      // only the middle was really rewritten. Expanding or folding a thinking
+      // row is exactly that shape — text at the front swaps between summary and
+      // content while the answer streaming at the back does not move a
+      // character, and those characters must not freeze because the reader
+      // touched a control. Killing every segment in the container on any
+      // reflow would snap half-faded text to solid.
+      //
+      // The stretches are read off the nodes: a node that kept its place and
+      // its text carries unchanged characters, and only the one or two nodes a
+      // batch really touched are compared character by character. A streamed
+      // append is the batch that matters most, and its check is the native
+      // prefix test below rather than a loop over the whole answer.
+      const prefix = reused === null ? commonPrefix(previous, entries) : beforeLength
+      const suffix = reused === null ? commonSuffix(previous, entries, prefix) : 0
+      const stableFrom = beforeLength - suffix
+      const shift = length - beforeLength
+      if (reused === null) {
+        let kept = 0
+        for (let index = 0; index < state.liveRuns.length; index += 1) {
+          const run = state.liveRuns[index]
+          if (run === undefined) continue
+          if (run.container !== container || run.start + run.length <= prefix) {
+            state.liveRuns[kept] = run
+            kept += 1
+            continue
+          }
+          if (run.start >= stableFrom) {
+            // Stable suffix segments move together and retain their age.
+            state.liveRuns[kept] = { ...run, start: run.start + shift }
+            kept += 1
+          }
+        }
+        state.liveRuns.length = kept
+      }
+
+      if (yielding) continue
+
+      // The reader just folded or unfolded something: this change came from
+      // that reflow, not from the model emitting characters.
+      const quietUntil = state.foldQuietUntil.get(container)
+      if (quietUntil !== undefined && now <= quietUntil) continue
+
+      // The characters that just appeared. On a plain append they are the
+      // trailing stretch; when markdown closes a marker (** or a backtick or a
+      // link) they sit inside the old text, and those characters should fade
+      // too.
+      //
+      // The middle is what the rewrite check looks at: strip the common prefix
+      // and suffix from both sides, align what is left with one
+      // character-level longest-common-subsequence pass, and the new
+      // characters are the ones that do not match. A large middle is given up
+      // on — a whole-block rewrite (the final re-layout at the end of a
+      // stream, a switch of rendering branch) must not make the reader watch
+      // the fade again, and only a small close is worth animating.
+      const oldMiddleLength = beforeLength - prefix - suffix
+      const newMiddleLength = length - prefix - suffix
+      if (newMiddleLength === 0) continue
+      const available = Math.max(0, CHAT_REVEAL_ACTIVE_LIMIT - state.liveRuns.length)
+      if (oldMiddleLength === 0 && newMiddleLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
+      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) continue
+      // The middles are materialised only now, and only as far as the budget
+      // above lets them be: the common batch (an append) leaves the old middle
+      // empty and pays for nothing here.
+      const oldMiddle = oldMiddleLength === 0 || previous === undefined ? '' : revealTextSlice(previous.entries, prefix, stableFrom)
+      const newMiddle = revealTextSlice(entries, prefix, length - suffix)
+
+      // Whether each new character matches one in the old text. With an empty
+      // old middle every character is new and no alignment is needed; a
+      // stretch the batch rewrote rather than closed is given up on.
+      const matched = oldMiddle.length > 0 ? matchedCharacters(oldMiddle, newMiddle) : new Uint8Array(newMiddle.length)
+      if (matched === null) continue
+
+      // The unmatched new characters are the batch; consecutive ones merge
+      // into one stretch.
+      const addedRanges = addedCharacterRanges(matched, prefix)
+      if (addedRanges.length === 0) continue
+      // Too many characters at once do not fade: thousands together read as a
+      // blur, and the segment count is the character count multiplied into
+      // every frame (one Range per segment).
+      let addedLength = 0
+      for (const range of addedRanges) addedLength += range.end - range.start
+      if (addedLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
+
+      // The walk goes node by node rather than over the joined string: every
+      // segment has to carry the element it renders in (that is where the step
+      // rules read the colour from), and a node's text always renders in one
+      // element. Characters inside one node are born together, and the stagger
+      // is handed out by position after the walk — the step-like "the whole
+      // line lights up at once" is exactly what the stagger spreads out.
+      // Iteration is by code point, so a surrogate pair is one segment;
+      // whitespace takes no segment of its own but still advances the offset.
+      const touchedElements = new Set<Element>()
+      for (const range of addedRanges) {
+        for (let index = revealEntryAt(entries, range.start); index < entries.length; index += 1) {
+          const entry = entries[index]!
+          if (entry.start >= range.end) break
+          const begin = Math.max(range.start, entry.start)
+          const end = Math.min(range.end, entry.start + entry.node.data.length)
+          const element = entry.node.parentElement
+          let offset = begin
+          for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
+            if (character.trim().length === 0) {
+              offset += character.length
+              continue
+            }
+            // One style read per element per scan: a batch of text usually
+            // lands in one or two nodes, so even a whole paragraph arriving
+            // at once costs a few reads.
+            if (element !== null && !touchedElements.has(element)) {
+              touchedElements.add(element)
+              runColour.queue(element)
+            }
+            const run: RevealRun = {
+              container,
+              start: offset,
+              length: character.length,
+              // Placed on the arrival clock once the batch's step is known, below.
+              bornAt: now,
+              // The element it renders in is remembered as soon as it is
+              // queued, so the synchronous paint right after does not read the
+              // colour again. One colour read is one forced style resolution,
+              // and this read would land exactly on the frame the new character
+              // was inserted and the styles just went stale. If the element really
+              // is replaced
+              // (the markdown layer rebuilding nodes) the paint's comparison
+              // still notices and the colour is written again.
+              colorElement: element,
+            }
+            state.liveRuns.push(run)
+            createdRuns.push(run)
+            offset += character.length
+          }
+        }
+      }
+      // The batch is staggered by its characters' order in the stream: the
+      // whole batch spreads over no more than one fade, so inserting several
+      // hundred characters does not make the tail wait seconds. More
+      // characters means a smaller step each, and the sweep stays continuous;
+      // smaller shows no sweep, larger makes the last characters late.
+      //
+      // The stagger is spent on the state's arrival clock rather than on this
+      // batch's own start, so the batches that overlap — two containers
+      // streaming at once, a second append landing inside the first one's fade
+      // — queue behind each other. Every segment's bornAt rises along the
+      // order it arrived in, and a character can never read brighter than one
+      // before it, which is what a per-batch clock broke: the later batch
+      // started at now, ahead of the earlier batch's still-staggered tail.
+      const batchCount = createdRuns.length - batchStart
+      const step = revealStagger(batchCount, CHAT_REVEAL_MS)
+      // A character may wait at most one fade before its own fade starts: past
+      // that the backlog is dropped rather than queued, since text sitting
+      // faint while the stream runs ahead of it reads as a stuck answer. The
+      // cap closes the queue instead of resetting the clock — a reset would put
+      // the arriving batch ahead of the one still fading, the inversion this
+      // clock exists to prevent.
+      const latest = now + CHAT_REVEAL_MS
+      let start = Math.max(now, state.cursor)
+      for (let slot = batchStart; slot < createdRuns.length; slot += 1) {
+        const run = createdRuns[slot]
+        if (run === undefined) continue
+        run.bornAt = Math.min(start, latest)
+        start += step
+      }
+      state.cursor = Math.min(start, latest)
+    }
+    if (createdRuns.length === 0) return
+    // A new character has to carry the faintest step within the same frame.
+    // Scheduling a paint waits for the next rendering step, and this scan can
+    // run right after this step's rAF phase — the character would then be
+    // painted at full strength for one frame and pressed back to faint on the
+    // next, which the eye reads as a flash. So it is painted synchronously:
+    // the segment exists and has its alpha immediately.
+    if (state.cancelPaintFrame !== null) {
+      state.cancelPaintFrame()
+      state.cancelPaintFrame = null
+    }
+    // Read this batch's colours while the styles are still the ones the host
+    // left, and before the paint below writes any mark of its own.
+    runColour.flush()
+    paint(performance.now(), false, createdRuns)
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "dsh-smooth-chat",
+  "description": "Smooth conversation motion for the DeepSeek Harness (dsh) web GUI: streamed-text fade, folding with fade and glide, streamed reasoning, eased stream follow, a gliding composer caret, and long-conversation layout",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "lib/host/index.js",
+  "icon": "./icon.svg",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "generate": "node scripts/generate.mjs",
+    "test": "node --import ./test/alias-hook.mjs --test test/",
+    "typecheck": "tsc --noEmit && tsc -p test --noEmit",
+    "prepare": "node scripts/build.mjs",
+    "test:dom": "node scripts/test-dom.mjs"
+  },
+  "exports": {
+    ".": "./lib/host/index.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.2-rc.5 <0.3.1"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "license": "MIT",
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md"
+  ]
+}

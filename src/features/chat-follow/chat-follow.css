@@ -1,0 +1,22 @@
+/* The scroller's anchor is off somewhere behind the host's sheets, so a block
+   collapsing after the answer finishes does not hold what the reader sees: the
+   content above it is left where the clamp puts it, and the whole column moves
+   in one frame. Turned back on, the browser keeps the visible block still while
+   the content around it changes size; the slide takes the host's own write on
+   top of that. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-follow] [data-conversation-scroll] {
+  overflow-anchor: auto;
+}
+
+/* ---------- chat follow: the capped process group's body ---------- */
+/* The catch-up in features/chat-follow/process-follow.ts measures
+   scrollHeight minus clientHeight, and the host declares only overflow-y on
+   this body. By the CSS Overflow rules a visible axis beside a non-visible one
+   computes to auto, so content a couple of pixels too wide (a wide table, an
+   inline-flex atom, scrollbar-gutter's rounding) grows a horizontal scrollbar
+   and adds its thickness to that difference. Clipped rather than scrollable:
+   what can scroll sideways inside a group (code blocks, tables) carries its own
+   overflow-x. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-follow] [data-step-process]:not([data-group-expanded-mode]) [data-step-process-body] {
+  overflow-x: hidden;
+}

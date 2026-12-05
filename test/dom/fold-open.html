@@ -1,0 +1,138 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>fold open: wait for a body to take shape</title>
+<style>
+  /* The host's ReasoningRow: folded it is one header high and size-contained. */
+  .think { display: flex; flex-direction: column; }
+  .think:not([data-expanded]) { contain: size layout; height: 24px; }
+  .thinkBody { padding: 4px 0 4px 22px; }
+</style>
+<div id="root"></div>
+<script src="./fold-open.js"></script>
+<script>
+const { openWhenShaped, FOLD_OPEN_WAIT_FRAMES } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** The host's reasoning row, expanded, with its body still empty. */
+function thinkRow(running) {
+  const row = document.createElement('div')
+  row.className = 'think'
+  row.dataset.variant = 'think'
+  row.dataset.state = running ? 'running' : 'ok'
+  row.dataset.expanded = ''
+  const body = document.createElement('div')
+  body.className = 'thinkBody'
+  row.append(body)
+  document.getElementById('root').replaceChildren(row)
+  return { row, body }
+}
+
+/** Fill a body the way the host's markdown does: a few frames of padding, then the content. */
+function fillAfter(body, frames, lines) {
+  const text = document.createElement('p')
+  text.textContent = Array.from({ length: lines }, (_, i) => `line ${i + 1} of reasoning text, long enough to wrap in this column`).join(' ')
+  text.style.height = '0px'
+  body.append(text)
+  let left = frames
+  const grow = () => {
+    if (left > 0) { left -= 1; requestAnimationFrame(grow); return }
+    text.style.height = ''
+  }
+  grow()
+  return text
+}
+
+async function run() {
+  // 1. A body that fills in a few frames after the insert opens from its full height.
+  {
+    const { row, body } = thinkRow(false)
+    let openedAt = -1
+    let heightAtOpen = -1
+    const start = performance.now()
+    fillAfter(body, 3, 12)
+    openWhenShaped(body, 0, true, () => { openedAt = performance.now() - start; heightAtOpen = body.getBoundingClientRect().height })
+    for (let i = 0; i < 20 && openedAt < 0; i += 1) await frame()
+    const full = body.getBoundingClientRect().height
+    cases.push({
+      name: 'a body that fills in after the insert opens from its full height',
+      ok: openedAt >= 0 && full > 24 && Math.abs(heightAtOpen - full) < 1,
+      detail: `opened at ${openedAt.toFixed(0)}ms, height ${heightAtOpen.toFixed(1)} of ${full.toFixed(1)}`,
+    })
+  }
+
+  // 2. A body with nothing but its padding does not hold the opening for the whole wait.
+  {
+    const { row, body } = thinkRow(false)
+    let openedAt = -1
+    const start = performance.now()
+    openWhenShaped(body, 0, true, () => { openedAt = performance.now() - start })
+    for (let i = 0; i < 20 && openedAt < 0; i += 1) await frame()
+    const waitedFrames = Math.round(openedAt / 16.7)
+    cases.push({
+      name: 'a body that never grows is opened after two readings, not the whole wait',
+      ok: openedAt >= 0 && waitedFrames <= 3,
+      detail: `opened at ${openedAt.toFixed(0)}ms (~${waitedFrames} frames), wait is ${FOLD_OPEN_WAIT_FRAMES}`,
+    })
+  }
+
+  // 3. A streaming body is opened at once: it never comes to rest.
+  {
+    const { row, body } = thinkRow(true)
+    let openedAt = -1
+    const start = performance.now()
+    fillAfter(body, 3, 12)
+    openWhenShaped(body, 0, false, () => { openedAt = performance.now() - start })
+    for (let i = 0; i < 20 && openedAt < 0; i += 1) await frame()
+    cases.push({
+      name: 'a streaming body is opened on the first frame',
+      ok: openedAt >= 0 && openedAt < 40,
+      detail: `opened at ${openedAt.toFixed(0)}ms`,
+    })
+  }
+
+  // 4. A body that keeps growing for longer than the wait still opens, from its height then.
+  {
+    const { row, body } = thinkRow(false)
+    let openedAt = -1
+    const start = performance.now()
+    fillAfter(body, FOLD_OPEN_WAIT_FRAMES + 4, 12)
+    openWhenShaped(body, 0, true, () => { openedAt = performance.now() - start })
+    for (let i = 0; i < 30 && openedAt < 0; i += 1) await frame()
+    cases.push({
+      name: 'a body that outgrows the wait is opened from the backstop',
+      ok: openedAt >= 0,
+      detail: `opened at ${openedAt.toFixed(0)}ms`,
+    })
+  }
+
+  // 5. Nothing to open: a body at or below the starting height never opens.
+  {
+    const body = document.createElement('div')
+    document.getElementById('root').replaceChildren(body)
+    let opens = 0
+    openWhenShaped(body, 0, true, () => { opens += 1 })
+    openWhenShaped(body, 8, true, () => { opens += 1 })
+    await sleep(200)
+    cases.push({ name: 'a body with no height to open is left alone', ok: opens === 0, detail: `opened ${opens} times` })
+  }
+
+  // 6. Cancelling the wait stops the roll from starting.
+  {
+    const { body } = thinkRow(false)
+    fillAfter(body, 3, 12)
+    let opens = 0
+    const cancel = openWhenShaped(body, 0, true, () => { opens += 1 })
+    cancel()
+    await sleep(200)
+    cases.push({ name: 'a cancelled wait never opens', ok: opens === 0, detail: `opened ${opens} times` })
+  }
+
+  const failed = cases.filter(item => !item.ok).length
+  window.__result = { total: cases.length, failed, cases }
+}
+
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String(error) }] } })
+</script>

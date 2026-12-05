@@ -1,0 +1,55 @@
+/* DisclosureRow unmounts closed bodies, so only insertion can transition; height must stay final
+   because host follow and paging anchors track layout. The selectors support both host wrappers;
+   turn-process subtrees are excluded to avoid replaying every nested entrance.
+   The subject opens with the condition the selector already states to its left: a row or a header
+   before it among its own siblings. The browser tries these rules on every element and reads a
+   compound in order, so an element with no such sibling is turned away there, before the last list
+   has it search the siblings of each of its ancestors — in a transcript, every row above it. */
+@starting-style {
+  body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-row], [data-disclosure-header]) ~ :where(:is([data-disclosure-row], [data-disclosure-header]) ~ *):not([data-turn-process-member] *, [data-turn-trigger] *):is([data-disclosure-row] ~ *, [data-disclosure-header] ~ * *) {
+    opacity: 0;
+    translate: 0 -2px;
+  }
+}
+
+/* The inserted body fades and rises into place on the stream fade's own token. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-row], [data-disclosure-header]) ~ :where(:is([data-disclosure-row], [data-disclosure-header]) ~ *):not([data-turn-process-member] *, [data-turn-trigger] *):is([data-disclosure-row] ~ *, [data-disclosure-header] ~ * *) {
+  transition: opacity var(--dsh-claude-duration-reveal) var(--dsh-claude-ease-out), translate var(--dsh-claude-duration-reveal) var(--dsh-claude-ease-out);
+}
+
+/* Keep children at natural height while the frame clips; flex shrinking would collapse code cards
+   in stages. !important protects this invariant for the whole roll. */
+body[data-dsh-smooth-chat] [data-dsh-claude-rolling] > * {
+  flex: none !important;
+}
+
+/* reasoning-stream.ts writes the measured height; the cap leaves room inside a capped process
+   body (`min(400px, 50vh)`) for the thinking row's own header and the group's 24px top fade.
+   The cap's own fade covers both edges; below the cap only the bottom edge is faded, so the newest line arrives through it. */
+
+body[data-dsh-smooth-chat] [data-dsh-claude-reason-window] {
+  --dsh-claude-reason-lines: 2;
+  --dsh-claude-reason-window-cap: 280px;
+  --dsh-claude-reason-fade: 28px;
+  --dsh-claude-reason-fade-near: 12px;
+  --dsh-claude-reason-ease: var(--dsh-claude-ease-glide);
+  --dsh-claude-reason-step: var(--dsh-claude-duration-step);
+  overflow: hidden;
+  height: var(--dsh-claude-reason-window-height, auto);
+  /* The window is as tall as the text it holds, so the fade lands on the newest line: it covers that line's lower half and leaves the line above it whole, which is what makes the arriving line rise out of the edge. */
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--dsh-claude-reason-fade-near)), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--dsh-claude-reason-fade-near)), transparent 100%);
+}
+
+body[data-dsh-smooth-chat] [data-dsh-claude-reason-window][data-dsh-claude-reason-capped] {
+  -webkit-mask-image: linear-gradient(transparent 0, black var(--dsh-claude-reason-fade), black calc(100% - var(--dsh-claude-reason-fade)), transparent 100%);
+  mask-image: linear-gradient(transparent 0, black var(--dsh-claude-reason-fade), black calc(100% - var(--dsh-claude-reason-fade)), transparent 100%);
+}
+
+body[data-dsh-smooth-chat] [data-dsh-claude-reason-window] [data-dsh-claude-reason-text] {
+  transform: translateY(0);
+  transition: transform var(--dsh-claude-reason-step) var(--dsh-claude-reason-ease);
+}
+body[data-dsh-smooth-chat] [data-dsh-claude-reason-window][data-dsh-claude-reason-capped] [data-dsh-claude-reason-text] {
+  will-change: transform;
+}

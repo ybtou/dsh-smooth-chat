@@ -1,0 +1,155 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reveal index: walked vs extended</title>
+<div id="root"></div>
+<script src="./reveal.js"></script>
+<script>
+const extend = window.Verify.extendRevealSnapshot
+
+/** Index a container the way the fallback walk in reveal-diff.ts does. */
+function walked(container) {
+  const entries = []
+  let length = 0
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    entries.push({ node, start: length, data: node.data })
+    length += node.data.length
+  }
+  return { length, entries }
+}
+
+/** Records this mutation batch, the way the observer would hand them over. */
+function record(container, mutate) {
+  const records = []
+  const observer = new MutationObserver(() => {})
+  observer.observe(container, { subtree: true, childList: true, characterData: true })
+  mutate()
+  for (const item of observer.takeRecords()) records.push(item)
+  observer.disconnect()
+  return records
+}
+
+function same(index, truth) {
+  if (index.length !== truth.length) return `length ${index.length} != ${truth.length}`
+  if (index.entries.length !== truth.entries.length) return `entries ${index.entries.length} != ${truth.entries.length}`
+  for (let i = 0; i < index.entries.length; i += 1) {
+    const got = index.entries[i]
+    const want = truth.entries[i]
+    if (got.node !== want.node) return `entry ${i}: node differs`
+    if (got.start !== want.start) return `entry ${i}: start ${got.start} != ${want.start}`
+  }
+  return null
+}
+
+/** A case: html for the container, a mutation, and whether extension must succeed. */
+function run(name, html, mutate, expectation) {
+  const host = document.createElement('div')
+  host.innerHTML = html
+  // The index treats a detached node as gone (isConnected), so the case has to
+  // sit in the document the way a streaming container does.
+  document.body.append(host)
+  const container = host.firstElementChild ?? host
+  const base = walked(container)
+  const records = record(container, () => mutate(container))
+  const got = extend(base, records)
+  const truth = walked(container)
+  host.remove()
+  const problems = []
+  if (expectation === 'reject') {
+    if (got !== null) problems.push('expected null, got an index')
+  } else if (got === null) {
+    problems.push('expected an index, got null')
+  } else {
+    const mismatch = same(got, truth)
+    if (mismatch !== null) problems.push(mismatch)
+    if (got.entries.map(entry => entry.data).join('') !== container.textContent) problems.push('index does not spell the container text')
+  }
+  return { name, ok: problems.length === 0, detail: problems.join('; '), extended: got !== null }
+}
+
+const cases = []
+const text = element => element.firstChild
+
+cases.push(run('通篇只有一段，末尾追加新段落', '<div><p>alpha</p></div>', container => {
+  text(container.firstElementChild).data += ' beta'
+  const next = document.createElement('p')
+  next.textContent = 'gamma'
+  container.append(next)
+}, 'extend'))
+
+cases.push(run('只做结构插入（块闭合、新块打开）', '<div><p>alpha</p></div>', container => {
+  const next = document.createElement('p')
+  next.textContent = 'beta'
+  container.append(next)
+}, 'extend'))
+
+cases.push(run('列表末尾追加一项', '<div><ul><li>one</li></ul></div>', container => {
+  const item = document.createElement('li')
+  item.textContent = 'two'
+  container.querySelector('ul').append(item)
+}, 'extend'))
+
+cases.push(run('表格末尾追加一行', '<div><table><tbody><tr><td>a</td></tr></tbody></table></div>', container => {
+  const row = document.createElement('tr')
+  const cell = document.createElement('td')
+  cell.textContent = 'b'
+  row.append(cell)
+  container.querySelector('tbody').append(row)
+}, 'extend'))
+
+cases.push(run('嵌套插入（外层记录已覆盖内层）', '<div><p>alpha</p></div>', container => {
+  const wrap = document.createElement('div')
+  container.append(wrap)
+  const inner = document.createElement('span')
+  inner.textContent = 'beta'
+  wrap.append(inner)
+}, 'extend'))
+
+cases.push(run('两条插入在文档序里是倒着报的', '<div><p>alpha</p></div>', container => {
+  const gamma = document.createElement('p')
+  gamma.textContent = 'gamma'
+  container.append(gamma)
+  const beta = document.createElement('p')
+  beta.textContent = 'beta'
+  container.insertBefore(beta, gamma)
+}, 'extend'))
+
+cases.push(run('代理对与空白', '<div><p>a</p></div>', container => {
+  text(container.firstElementChild).data += ' 🙂'
+  const next = document.createElement('p')
+  next.textContent = '\n  b\t🙂\n'
+  container.append(next)
+}, 'extend'))
+
+cases.push(run('中间插入（在末尾文本节点之前）', '<div><p>alpha beta</p></div>', container => {
+  const strong = document.createElement('strong')
+  strong.textContent = 'X'
+  container.querySelector('p').insertBefore(strong, container.querySelector('p').firstChild)
+}, 'reject'))
+
+cases.push(run('有删除', '<div><p>alpha</p><p>beta</p></div>', container => {
+  container.lastElementChild.remove()
+}, 'reject'))
+
+cases.push(run('只有末尾文本增长', '<div><p>alpha</p></div>', container => {
+  text(container.firstElementChild).data += ' beta'
+}, 'extend'))
+
+cases.push(run('末尾文本被改写而不是增长', '<div><p>alpha</p></div>', container => {
+  text(container.firstElementChild).data = 'ALPHA'
+  const next = document.createElement('p')
+  next.textContent = 'beta'
+  container.append(next)
+}, 'reject'))
+
+cases.push(run('插入到更早的兄弟节点里', '<div><p>alpha</p><p>beta</p></div>', container => {
+  const first = container.firstElementChild
+  const span = document.createElement('span')
+  span.textContent = 'X'
+  first.append(span)
+}, 'reject'))
+
+const failed = cases.filter(item => !item.ok)
+window.__result = { total: cases.length, failed: failed.length, cases }
+document.title = failed.length === 0 ? 'PASS' : 'FAIL'
+</script>

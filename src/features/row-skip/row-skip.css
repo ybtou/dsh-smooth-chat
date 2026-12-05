@@ -1,0 +1,39 @@
+/* Skip only rows whose real height is known: the row laid out once at this
+   width, or the same row mounted again with the height it had then. The generic
+   fallback stands at a fixed estimate and is only read by the mark that waits
+   for a real layout; a row carrying the kept height is skipped from its first
+   frame, because that height is the one it really has. Reader rows (user and
+   steering), a settled turn's tail row, rows holding hidden content and rows
+   inside a hidden passage stay laid out because their measurements and hidden
+   boxes depend on it. A process group's member rows stay laid out as well:
+   they sit in a body that is itself a capped scroll box, they are short, and
+   the estimate would stand in for every one of them at once — inside an
+   opened group that reads as a blank stretch several rows deep. A non-portal
+   tooltip is a fixed bubble the host mounts inside the row: the skipped row is
+   its containing block, and its paint containment crops the bubble that opens
+   past the row's edge. */
+
+body[data-dsh-smooth-chat] [data-chat-flow-kind]:not([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-chat-flow-kind='turn-tail']):not([data-chat-flow-kind='assistant-step']:not([data-turn-process-member]), [data-turn-process-hidden], [data-step-process-body] *, [data-disclosure-row] [hidden], [hidden], [data-dsh-claude-rolling] *, [data-dsh-claude-rolling]) {
+  contain-intrinsic-size: auto 240px;
+}
+
+body[data-dsh-smooth-chat] [data-chat-flow-kind][data-dsh-claude-laid-out]:not([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-chat-flow-kind='turn-tail']):not([data-chat-flow-kind='assistant-step']:not([data-turn-process-member]), [data-turn-process-hidden], [data-step-process-body] *, [data-disclosure-row] [hidden], [hidden], [data-dsh-claude-rolling] *, [data-dsh-claude-rolling]) {
+  content-visibility: auto;
+}
+
+/* The row carries the height it had when it was last mounted, so the stylesheet
+   may skip it before its first layout of this mount, answer rows included. */
+body[data-dsh-smooth-chat] [data-chat-flow-kind][data-dsh-claude-laid-out][data-dsh-claude-row-height]:not([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'], [data-chat-flow-kind='turn-tail']):not([data-turn-process-hidden], [data-step-process-body] *, [data-disclosure-row] [hidden], [hidden], [data-dsh-claude-rolling] *, [data-dsh-claude-rolling]) {
+  content-visibility: auto;
+}
+
+/* A process body is a capped scroll box the reader opens on purpose: its member
+   rows are short, and the host's own estimate (a row waiting to be laid out
+   stands in at a fixed height) turns every member below the fold into a blank
+   stretch of that height — and two of them into rows painted over each other.
+   Nothing in an opened group is far enough away to be worth skipping: lay the
+   members out and let the body's own scroll do the work. */
+body[data-dsh-smooth-chat] [data-step-process-body] [data-chat-flow-kind] {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}

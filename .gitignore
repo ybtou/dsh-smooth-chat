@@ -1,0 +1,13 @@
+# 构建产物
+lib/
+node_modules/
+# test:dom 打包出来的用例 bundle
+test/dom/*.js
+
+# 本地调试与采集脚本：只在本机使用，不进仓库
+.debug/
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+*.log

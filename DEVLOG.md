@@ -2,6 +2,40 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.3 — 2026-12-05
+
+### 总结输出时的流式平滑丢了：是我 0.2.2 加的过载闸门误伤
+
+用户报告「总结输出时的流式平滑缺失」，并说明 rc.5 是**逐项显示工具调用**的另一套规则。
+
+先核对了两个宿主契约，都成立：
+
+- `streaming()` 的闸门是 `[data-streaming], [data-shimmer]`（与上游一致），rc.5 的答案块确实带 `data-streaming`（`AssistantMarkdown … "data-streaming": streaming`）；
+- `data-chat-following-tail` 写在 flow 的祖先上（`root[data-chat-following-tail] > scroll > column[data-chat-flow]`），`closest` 成立。
+
+问题在我自己 0.2.2 加的过载闸门：
+
+```ts
+const overloaded = records.length >= CHAT_REVEAL_OVERLOAD_RECORDS || gap >= CHAT_REVEAL_OVERLOAD_GAP_MS
+```
+
+`gap >= 100ms` 那一半是错的：**间隔量的是上一个任务，不是手头这一批**。在逐项显示工具调用的宿主上，间隔是常态 —— 于是**每一次工具调用之后的批次都被判成过载、整批不淡入**，夹在工具调用之间写出来的整段回答因此完全没有淡入。这正是我加这条时自己写下的「没有真机数据支撑」。
+
+改动：
+
+- 去掉 gap 那一半，只留 `records.length >= 120`（一批上百条记录确实是宿主自己的结构工作，可测）。
+- 忙的主线程交给**量得到**的信号：painter 自己的慢帧计数（连续 6 帧 >120ms 就让出 1.5s），而不是一个关于上一批的猜测。
+- 引擎加 `globalThis.__dshSmoothChatReveal = { batches, overloaded }`，与 chat-rise 的诊断同形。
+
+### 规模与验证
+
+lib/client.js 617710 bytes；typecheck 通过；npm test 14/14；npm run test:dom **75/75** 连跑两次稳定（新增 1 例：间隔 400ms 之后的批次仍要淡入 —— 旧代码会把它判成过载）；零引用导出 0。
+
+### 量过但没改
+
+- `SHIMMER_SELECTOR` 在 rc.5 匹配不到东西：宿主写的是 `data-shimmer-decoration`（带后缀），不是 `data-shimmer`。它只是 `streaming()` 的第二个条件，`data-streaming` 已经够用，所以没有改；哪天要靠 shimmer 判断「正在流」，得先核对这个属性名。
+- 退场/进场的诊断（`__dshSmoothChatRise`）与本轮的 `__dshSmoothChatReveal` 都在控制台可读；follow 没有诊断面，若滑动仍不启动，需要给它加一份「这次为什么没滑」的计数。
+
 ## 0.4.2 — 2026-12-05
 
 ### 0.2.3-alpha 的「默认那一个」：折叠行现在淡入也淡出

@@ -118,7 +118,33 @@ const run = async () => {
     })
   }
 
-  // 5. The threshold the engine uses is the one the params name.
+  // 5. A batch that arrives after a long gap is still an ordinary batch. The
+  // engine used to call it overloaded because the gap to the previous batch was
+  // over a tenth of a second — which on a host that shows one tool call at a
+  // time is every batch that follows a tool call, so an answer written between
+  // tool calls lost its fade entirely.
+  {
+    const node = container()
+    await sleep(30)
+    scan(null)
+    painted = []
+    node.textContent += '一'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    // The gap the old clause measured: far longer than its threshold.
+    await sleep(400)
+    node.textContent += '二'
+    await sleep(30)
+    painted = []
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    cases.push({
+      name: 'a batch after a long gap still paints its characters',
+      ok: painted.length === 1 && painted[0] > 0,
+      detail: 'painted ' + JSON.stringify(painted) + ' after a 400ms gap',
+    })
+  }
+
+  // 6. The threshold the engine uses is the one the params name.
   cases.push({
     name: 'the overload threshold is the one the engine reads',
     ok: CHAT_REVEAL_OVERLOAD_RECORDS === 120,

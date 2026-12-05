@@ -6,7 +6,7 @@ import { STREAMING_ATTRIBUTE, STREAMING_SELECTOR } from '@dsh-smooth-chat/contra
 import { createRunColourPublisher } from './reveal-colour'
 import { createRevealScanner } from './reveal-diff'
 import { createRevealPainter } from './reveal-paint'
-import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_OVERLOAD_GAP_MS, CHAT_REVEAL_OVERLOAD_RECORDS, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
+import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_OVERLOAD_RECORDS, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
 import type { RevealState } from './reveal-params'
 
 /**
@@ -171,18 +171,24 @@ export function createChatRevealEngine() {
   // that one. A full look is left to a container appearing, disappearing, or
   // gaining or losing data-streaming.
   /** When the last batch was read: the gap to the next one says how busy the main thread was. */
-  let lastBatchAt = 0
+  /** What this engine saw, for the debug panel and for a reader chasing a missing fade. */
+  const tally = { batches: 0, overloaded: 0 }
+  ;(globalThis as { __dshSmoothChatReveal?: typeof tally }).__dshSmoothChatReveal = tally
   const onRecords = (records: MutationRecord[]) => {
-    const at = performance.now()
-    const gap = lastBatchAt === 0 ? 0 : at - lastBatchAt
-    lastBatchAt = at
+    tally.batches += 1
     // The host's own heavy work rather than a stream of characters: a code
     // fence closing, a table laid out, a block replaced. A streaming append is
     // one or two records, so a batch of a hundred and twenty is a commit that
-    // already missed its frame — and one that arrived after the main thread had
-    // been away for a tenth of a second says the same. The fade's work would be
-    // stacked on that task and paid for by the next frame.
-    const overloaded = records.length >= CHAT_REVEAL_OVERLOAD_RECORDS || gap >= CHAT_REVEAL_OVERLOAD_GAP_MS
+    // already missed its frame, and the fade's work would be stacked on it.
+    //
+    // The gap to the previous batch used to count as well, and that was wrong:
+    // a gap measures the task BEFORE this batch, not this one. On a host that
+    // shows a tool call at a time, a gap is routine — every batch that followed
+    // a tool call was called overloaded and lost its fade, which is the whole of
+    // an answer written between tool calls. A busy main thread is measured where
+    // it can be: the painter's own slow-frame run, which yields for a while.
+    const overloaded = records.length >= CHAT_REVEAL_OVERLOAD_RECORDS
+    if (overloaded) tally.overloaded += 1
     let everything = false
     const touched = new Set<Element>()
     const changes = new Map<Element, MutationRecord[]>()

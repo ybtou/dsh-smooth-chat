@@ -46,7 +46,9 @@ export const CHAT_REVEAL_OVERLOAD_RECORDS = 120
  * stacked on top of a task that has already missed its frame: it pays nothing
  * and costs the next frame.
  */
-export const CHAT_REVEAL_OVERLOAD_GAP_MS = 100
+// The gap clause that stood here is gone: a gap says nothing about the batch in
+// hand, and on a host that shows one tool call at a time it silenced the fade
+// for every batch that followed a tool call. See reveal-engine.ts.
 /** The most characters a diffed rewrite may add and still animate. */
 export const CHAT_REVEAL_LOCAL_REWRITE_LIMIT = 64
 

@@ -243,9 +243,9 @@ const run = async () => {
   const kept = readMotion()
   cases.push({
     name: 'a switch moves, is kept, and tells every listener',
-    // Ten: the three seat rows (the picker, its slider, the slider's accent) plus
-    // the seven motion switches.
-    ok: boxes.length === 10 && kept.reveal === !before && told !== null && told.reveal === !before,
+    // Eleven: the three seat rows (the picker, its slider, the slider's accent)
+    // plus the eight motion switches.
+    ok: boxes.length === 11 && kept.reveal === !before && told !== null && told.reveal === !before,
     detail: boxes.length + ' switches, reveal ' + before + ' → ' + kept.reveal + ', listener ' + (told === null ? 'silent' : 'told'),
   })
   stopListening()

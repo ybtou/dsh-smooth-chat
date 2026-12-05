@@ -53,6 +53,8 @@ export interface MotionSettings {
   fold: boolean
   /** The stream slides the column instead of the host's own jump. */
   follow: boolean
+  /** The answer's first line takes the reading position, and the follow is handed over there. */
+  answerAnchor: boolean
   /** The composer's caret is drawn and glides. */
   caret: boolean
   /** Off-screen rows skip layout. */
@@ -72,6 +74,11 @@ export const DEFAULT_MOTION: MotionSettings = {
   sendFlight: true,
   fold: true,
   follow: true,
+  // Off, as the early project ships it (prefs.ts: answerAnchor default false).
+  // On, it jumps the reading position to the answer's first line at every
+  // growth, which is the opposite of a smooth scroll — a reader who wants it
+  // asks for it.
+  answerAnchor: false,
   caret: true,
   rowSkip: true,
   reasoningAutoOpen: false,
@@ -86,6 +93,7 @@ export const SWITCHES: { key: keyof MotionSettings, label: string, hint: string 
   { key: 'sendFlight', label: '消息飞出', hint: '发送后气泡从输入框飞到对话区' },
   { key: 'fold', label: '展开折叠动画', hint: '工具调用、上下文注入、思考行展开收起时滚动并淡入' },
   { key: 'follow', label: '流式平滑滚动', hint: '内容变长时列平滑滑到位，而不是一帧跳' },
+  { key: 'answerAnchor', label: '答案开始处接管阅读位置', hint: '答案一开始就把视线带到它的第一行，之后跟着答案走；关掉则继续跟着最新的末尾' },
   { key: 'caret', label: '光标滑动', hint: '输入框的光标跟随移动' },
   { key: 'rowSkip', label: '长会话优化', hint: '屏外的行跳过排版' },
   { key: 'reasoningAutoOpen', label: '思考自动展开', hint: '模型思考时自动打开思考行；关掉则保持折叠' },

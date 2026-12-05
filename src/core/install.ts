@@ -33,9 +33,9 @@ const GATE: Readonly<Record<string, keyof MotionSettings>> = {
   chatSend: 'sendFlight',
   chatFold: 'fold',
   chatFollow: 'follow',
-  // The answer's first line taking the reading position: the follow's other
-  // half, so it rides the same switch.
-  chatAnchor: 'follow',
+  // Its own switch, off by default: it moves the reading position at every
+  // growth, which is not what a reader asking for a smooth scroll wants.
+  chatAnchor: 'answerAnchor',
   caret: 'caret',
   rowSkip: 'rowSkip',
 }

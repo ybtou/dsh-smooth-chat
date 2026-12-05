@@ -2,6 +2,38 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.4 — 2026-12-05
+
+### 字号：font 简写写在 font-size 之后，把它重置回了继承值
+
+触发器与等级段都写了 font-size: 13px，但同一块里后面还有一行 font: inherit —— font 是简写，会把 font-size 一起重置成继承值，于是 13px 从未生效。面板更彻底：它根本没有自己的字号，整张面板（标签、行、提示）都继承输入框的消息正文字号。
+
+两处都不是"数值选错了"，是**声明被后面的声明取消了**。这也是上一轮改了数值却看不出变化的原因。
+
+改法是照宿主自己的模型按钮（dsh-client-ui-model-selection 的 .AIbcXa_trigger）取值，不再自己猜：
+
+- 触发器与等级段：height 28px、padding 0 4px 0 8px、13px/20px、font-weight 400、label-secondary 墨色、--dsw-radius-sm 圆角、max-width 360px；去掉 font 简写。
+- 面板：自己的 13px/20px 与 label-primary 墨色，max-height 用宿主的 min(360px, 100dvh - 96px)。
+- 面板里的次要文字按宿主的 .AIbcXa_status / .AIbcXa_error：12px/18px 与 11px/16px。
+
+### 推理等级提交被宿主拒绝：不能拿 current 去拼 selection
+
+宿主自己的 selectionOf 从目录行构造请求：provider = group.id、model = model.id，并且它判断"当前"用的是 current.provider === group.id && current.model === model.id（选项 id 是 provider/model）。
+
+我的 chooseEffort 却直接把 current.provider / current.model 发回去。真机上 current.model 带提供方前缀，宿主收到后按 boundary validation 拒掉 —— 与上一轮模型行的问题同源，但那一次只修了行、没修等级。
+
+改成与宿主一致：从 currentRow 取 provider 与 model.id；解析不出当前行时不再发一个可能被拒的请求，而是直接说明"当前模型不在目录里"。
+
+### 规模与验证
+
+typecheck 通过；npm test 14/14；npm run test:dom 56/56；零引用导出 0；lib/client.js 量级不变（CSS 与一个分支）。
+
+### 量过但没做
+
+- 字号在夹具里没有断言：headless 页面不加载宿主的工具栏字号，无法比较"与宿主一致"。这次的依据是宿主 CSS 里的具体数值（已写进注释），真机看一眼即可。
+- 宿主的 orderModelProviders 排序仍未移植。
+
+
 ## 0.3.3 — 2026-12-05
 
 ### 切换不了模型的真正原因：分组里的 provider 是 id，不是 provider

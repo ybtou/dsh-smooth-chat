@@ -12,20 +12,21 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-trigger {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 14rem;
-  padding: 2px 8px;
+  max-width: 360px;
+  height: 28px;
+  padding: 0 4px 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm, 6px);
   background: transparent;
-  /* The seat sits in the composer's toolbar, whose inherited size is the message
-     text's. The host's own model button is a secondary control and reads smaller,
-     so the size is stated here rather than inherited. */
+  /* The host model button states its own metrics instead of inheriting the
+     composer message size (dsh-client-ui-model-selection: height 28px,
+     13px/20px, secondary ink). A font shorthand after font-size would reset
+     the size back to the inherited one, so there is none. */
   font-family: inherit;
   font-size: 13px;
-  line-height: 1.4;
-  color: inherit;
-  font: inherit;
-  line-height: inherit;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary, inherit);
   cursor: pointer;
 }
 
@@ -54,7 +55,12 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-panel {
   display: flex;
   flex-direction: column;
   width: 22rem;
-  max-height: min(26rem, 60vh);
+  max-height: min(360px, 100dvh - 96px);
+  /* The panel states its own size: without it every row inside inherits the
+     composer message size, which is what made the whole panel read oversized. */
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary, inherit);
   border: 0.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
   border-radius: 10px;
   background: var(--dsw-alias-bg-base, #fff);
@@ -126,7 +132,8 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-model-name {
 body[data-dsh-smooth-chat] .dsh-smooth-chat-model-group {
   margin-left: auto;
   flex: none;
-  font-size: 0.85em;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
 }
 
@@ -138,11 +145,15 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-model-pending {
 body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-empty,
 body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-error {
   margin: 4px 8px 8px;
-  font-size: 0.9em;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
 }
 
 body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-error {
+  padding: 6px 7px;
+  font-size: 11px;
+  line-height: 16px;
   color: var(--dsw-alias-state-error-primary, #c0392b);
 }
 
@@ -172,7 +183,8 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-label {
 }
 
 body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-hint {
-  font-size: 0.85em;
+  font-size: 12px;
+  line-height: 18px;
   line-height: 1.4;
   color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
 }
@@ -221,15 +233,17 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-level {
   display: inline-flex;
   align-items: center;
   max-width: 8rem;
-  padding: 2px 8px 2px 4px;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  /* Same metrics as the model button beside it: one row, one size. */
   font-family: inherit;
   font-size: 13px;
-  line-height: 1.4;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary, inherit);
   line-height: inherit;
   cursor: pointer;
 }

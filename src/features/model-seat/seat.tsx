@@ -180,12 +180,19 @@ export function ModelSeat(props: SeatKit) {
    * is the model's own default, which the host reads as "no reasoningEffort".
    */
   const chooseEffort = (levelId: string | undefined) => {
-    if (current === null) return
+    // The host builds every selection from the catalog row (its own selectionOf:
+    // provider = group.id, model = model.id), never from current, whose model can
+    // carry a provider prefix the wire rejects with boundary validation. With no
+    // row to name there is nothing to send.
+    if (currentRow === undefined) {
+      setFailure("当前模型不在目录里，无法调整推理等级")
+      return
+    }
     setFailure(null)
     Promise.resolve()
       .then(() => props.select({
-        provider: current.provider,
-        model: current.model,
+        provider: currentRow.provider,
+        model: currentRow.model.id,
         ...levelId === undefined ? {} : { reasoningEffort: levelId },
       }))
       .then((result) => {

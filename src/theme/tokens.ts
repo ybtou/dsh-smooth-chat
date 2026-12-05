@@ -22,6 +22,16 @@ export const MOTION = {
   '--dsh-claude-duration-fade': '300ms',
   '--dsh-claude-distance-nudge': '4px',
   '--dsh-claude-swap-blur': '3px',
+  // A line of words swapping in place (swapping-text.ts): the two halves travel
+  // for --duration-swap, the arriving half waits out the gap first, and the box
+  // carries its width across the longer of the two. The theme package resolves
+  // these off its own motion scale; this port states them once.
+  '--dsh-claude-duration-swap': '150ms',
+  '--dsh-claude-duration-swap-gap': '50ms',
+  '--dsh-claude-swap-distance': '4px',
+  '--dsh-claude-swap-duration': 'var(--dsh-claude-duration-swap)',
+  '--dsh-claude-swap-gap': 'var(--dsh-claude-duration-swap-gap)',
+  '--dsh-claude-swap-ease': 'ease-in-out',
   // The effort field: one block twinkle, and one stream of light crossing.
   '--dsh-claude-period-flash': '1450ms',
   '--dsh-claude-period-flow': '4000ms',

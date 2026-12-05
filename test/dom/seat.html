@@ -236,10 +236,33 @@ const run = async () => {
     // bare id.
     const trigger = document.querySelector(".dsh-smooth-chat-seat-trigger")
     const levelBtn = document.querySelector(".dsh-smooth-chat-seat-level")
+    // A swapping line keeps a hidden sizer beside the copy it shows, and the
+    // sizer repeats the words (swapping-text.ts). textContent therefore reads
+    // the words twice; the words the line stands on are the copy's.
+    const standingWords = (node) => {
+      const copy = node?.querySelector(".dsh-claude-swap-copy")
+      return copy === null || copy === undefined ? (node?.textContent ?? "") : (copy.textContent ?? "")
+    }
     cases.push({
       name: "a reasoning model shows its level beside its name",
-      ok: (trigger?.textContent ?? "") === "DeepSeek-V4.1-Flash" && (levelBtn?.textContent ?? "") === "max",
-      detail: "model \"" + (trigger?.textContent ?? "absent") + "\", level \"" + (levelBtn?.textContent ?? "absent") + "\"",
+      ok: standingWords(trigger) === "DeepSeek-V4.1-Flash" && (levelBtn?.textContent ?? "") === "max",
+      detail: "model \"" + standingWords(trigger) + "\", level \"" + (levelBtn?.textContent ?? "absent") + "\"",
+    })
+
+    // The words are swapped in place, not rewritten: reaching the label puts a
+    // hidden sizer in it and a copy carrying the words, so the box has a width
+    // to carry across the exchange and the line never stands empty.
+    // The class that carries the swap belongs to the label span inside the
+    // button, which is the element the helper was handed.
+    const labelSpan = trigger?.querySelector(".dsh-smooth-chat-seat-label")
+    cases.push({
+      name: "the trigger swaps its words in place rather than rewriting them",
+      ok: labelSpan?.querySelector(".dsh-claude-swap-sizer") !== null
+        && labelSpan?.querySelector(".dsh-claude-swap-copy") !== null
+        && labelSpan?.classList.contains("dsh-claude-swap-label") === true,
+      detail: "sizer " + (labelSpan?.querySelector(".dsh-claude-swap-sizer") === null ? "absent" : "present")
+        + ", copy " + (labelSpan?.querySelector(".dsh-claude-swap-copy") === null ? "absent" : "present")
+        + ", label class " + (labelSpan?.classList.contains("dsh-claude-swap-label") === true),
     })
 
     // Pressing it opens the level's OWN card, not the model list.

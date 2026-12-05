@@ -2,6 +2,7 @@ import * as React from 'react'
 import type { ModelCatalogSnapshot, ModelDirectory, ModelEntry, ModelGroup, ModelSelectResult, ModelSelection } from '../../contracts/slots'
 import { EffortCard, EffortTrigger, useEffortReading } from './effort'
 import { labelParts, modelBrand } from './brand'
+import { releaseSwappingText, setSwappingText } from './swapping-text'
 
 /**
  * The composer's model seat, drawn by this plugin.
@@ -292,7 +293,7 @@ export function ModelSeat(props: SeatKit) {
         title={available ? '模型与动效设置' : '子代理会话不能选择模型'}
         onClick={() => setOpen(open === 'models' ? null : 'models')}
       >
-        <span className="dsh-smooth-chat-seat-label">{props.resolveText(label)}</span>
+        <SwappingLabel text={props.resolveText(label)} />
       </button>
       {/* The level is a decision of its own with its own cadence: it gets its
           own hit area beside the model and its own card (./effort.tsx). */}
@@ -397,6 +398,27 @@ export function ModelSeat(props: SeatKit) {
       )}
     </div>
   )
+}
+
+/**
+ * The seat's words, swapped in place when the model changes.
+ *
+ * The theme package writes its trigger's label through shared/swapping-text:
+ * the copy leaving travels up, the arriving one comes up from below after a
+ * gap, and the box carries its own width across the longer of the two so the
+ * level beside it does not jump. The helper owns a sizer, a frame and a size
+ * subscription of its own, so a label going off the page releases it.
+ *
+ * @param props.text - the words to stand.
+ */
+function SwappingLabel(props: { text: string }) {
+  const ref = React.useRef<HTMLSpanElement | null>(null)
+  React.useEffect(() => {
+    if (ref.current === null) return
+    setSwappingText(ref.current, props.text)
+  }, [props.text])
+  React.useEffect(() => () => { if (ref.current !== null) releaseSwappingText(ref.current) }, [])
+  return <span className="dsh-smooth-chat-seat-label" ref={ref} />
 }
 
 /** Subscribe to a snapshot source: the host's own stores follow this shape. */

@@ -29,6 +29,8 @@ import { install as installModelSeat } from './model-seat/model-seat'
 import modelSeatSheet0 from './model-seat/effort-slider.css'
 import modelSeatSheet1 from './model-seat/model-rows.css'
 import modelSeatSheet2 from './model-seat/model-seat.css'
+import modelSeatSheet3 from './model-seat/swapping-text.css'
+import modelSeatSheet4 from './model-seat/sweep-band.css'
 import rowSkipManifest from './row-skip/row-skip.manifest'
 import { install as installRowSkip } from './row-skip/row-skip'
 import rowSkipSheet0 from './row-skip/row-skip.css'
@@ -59,6 +61,6 @@ export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: chatRevealManifest, sheets: {} },
   { manifest: chatRiseManifest, sheets: {} },
   { manifest: chatSendManifest, sheets: { 'send-flight.css': chatSendSheet0 } },
-  { manifest: modelSeatManifest, sheets: { 'effort-slider.css': modelSeatSheet0, 'model-rows.css': modelSeatSheet1, 'model-seat.css': modelSeatSheet2 } },
+  { manifest: modelSeatManifest, sheets: { 'effort-slider.css': modelSeatSheet0, 'model-rows.css': modelSeatSheet1, 'model-seat.css': modelSeatSheet2, 'swapping-text.css': modelSeatSheet3, 'sweep-band.css': modelSeatSheet4 } },
   { manifest: rowSkipManifest, sheets: { 'row-skip.css': rowSkipSheet0 } },
 ]

@@ -19,6 +19,10 @@ export default {
     // lockups, the check). Extracted from its two sheets by
     // .debug/extract-rows-css.mjs.
     { file: 'model-rows.css', rank: 242 },
+    // A line of words swapping in place: the theme package's swapping-text.css
+    // and the masked highlight its copies can carry.
+    { file: 'swapping-text.css', rank: 243 },
+    { file: 'sweep-band.css', rank: 244 },
     // The effort card and slider rules, ported from the theme package
     // effort/effort-picker.css with this plugin body stamp.
     { file: 'effort-slider.css', rank: 241 },

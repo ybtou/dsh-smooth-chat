@@ -2,6 +2,41 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.7 — 2026-12-05
+
+### 切换模型时名字在原地交换
+
+之前换模型是直接把触发器的文字改掉，看上去是"跳"了一下。上游不是这样：它的触发器文字走 `shared/swapping-text.ts`，换的时候两份文字同时在盒子里交换 —— 离开的那份向上并模糊淡出，到达的那份等一个间隔后从下面升上来，而**盒子把自己的宽度横跨这段交换**，所以旁边的等级词不会被推着跳。
+
+移植：
+
+| 文件 | 行数 | 来源 |
+| --- | --- | --- |
+| `swapping-text.ts` | 312 | 原样（import 改成本插件的 engine 与 core/motion） |
+| `sweep-band.ts` | 21 | 原样 |
+| `swapping-text.css` | 约 120 | 原样，body 印章换成 `data-dsh-smooth-chat` |
+| `sweep-band.css` | 7 条规则 | 从上游 `motion.css` 按选择器提取 |
+
+补 6 个 token：`duration-swap` 150ms、`duration-swap-gap` 50ms、`swap-distance` 4px、`swap-duration`、`swap-gap`、`swap-ease`（上游这几个从它的 motion 尺度换算，本插件直接写明）。
+
+触发器的那一行现在是 `SwappingLabel`：一个空 span，由效果在文字变化时调 `setSwappingText`，卸载时调 `releaseSwappingText`（这个 helper 自带 sizer、帧和尺寸订阅，节点走了不放手会留下定时器）。
+
+### 一个"读法"上的陷阱，值得记
+
+交换中的盒子结构是「隐藏的 sizer + 绝对定位的副本」，而 **sizer 里重复着同样的文字**（它靠一个 grid 单元格取最宽的那份来给盒子定宽）。所以 `textContent` 会读到两遍 —— 用例当场显示 `"DeepSeek-V4.1-FlashDeepSeek-V4.1-Flash"`。
+
+这不是 bug，是交换的必然结构；要读"当前显示的字"就得读 `.dsh-claude-swap-copy`。用例改了这个读法，并补了一条断言交换结构本身（sizer 在、copy 在、label 类落在内层 span 上而不是外层的按钮）。
+
+### 规模与验证
+
+源文件 143 个；lib/client.js **602274 bytes**（0.3.6 是 586151，+16K = 两个模块与两张表）。typecheck 通过；npm test 14/14；npm run test:dom **64/64** 连跑两次稳定（新增 1 例：触发器用原地交换而不是重写文字）；零引用导出 0。
+
+### 量过但没改
+
+- 交换的**行高与裁剪**：`swapping-text.css` 给 label 加了 `padding: 4px 0` 与对应的负 margin，让副本的上下行程不被裁掉。触发器的 28px 高度是否够放这段 padding，要真机看一眼；若名字被裁，我调 `--dsh-claude-swap-distance` 或给 label 加 `overflow: visible`。
+- 上游的 shimmer（`buildSweepBand`）只在"等待行"上启用，模型名不戴；本插件同样不戴，但模块与样式已经在了，需要时一个参数就能开。
+- 模型行的选中态没有做交换动画：上游的行是勾的显隐，不是文字交换。
+
 ## 0.3.6 — 2026-12-05
 
 ### 模型列表按上游重画：分节、标题细线、厂商标识、当前项打勾

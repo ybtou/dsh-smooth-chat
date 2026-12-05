@@ -2,6 +2,65 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.27 — 2026-12-06
+
+### 跟进上游 `f027c96`：折叠判定的收窄（alpha.4 的不可展开 DisclosureRow）
+
+读了上游最新提交（截至 `b860c06`），与本插件有关的只有两条：`f027c96`（alpha.4 兼容）与 `610efea`（长对话滑动）。
+
+### `610efea`：已覆盖，不改
+
+```ts
+const openThinkRows = observeMarker<HTMLElement>(`${THINK_ROW_SELECTOR}[${EXPANDED_ATTRIBUTE}]`)
+```
+
+我的 `stream-slide.ts:92` 用的正是这个形状（只观察展开的思考行），`stuckThinkHeaders` 也接 `openThinkRows.all()`。**这一条我已经有了。**
+
+### `f027c96` 里的契约：无需跟进
+
+| 上游改动 | 与本插件的关系 |
+| --- | --- |
+| `CURRENT_SUBCALL_SELECTOR` 注释改为「0.2.3-alpha.3 之前」 | **印证**了我 0.4.21 的判断，不是新信息 |
+| 新增 `SESSION_PANEL_ENVIRONMENT_*` | 我没有 session-panel 特性 |
+| `parts-table.ts` 加 `spinner` part 与 `host-environment-row` hold | 那是上游的 skin 部件系统，本插件没有 |
+
+### `f027c96` 里的折叠判定：**要跟进**
+
+alpha.4 起宿主会渲染**不可展开的已展开 DisclosureRow**（Verbose 模式的程序调用行）。我原来的判定把 `[data-disclosure-row]` 一律当成折叠控件——按住它就会滚动一个根本没开过的盒子。
+
+上游的收窄：
+
+```ts
+if (disclosure.hasAttribute('aria-expanded') || disclosure.matches(DISCLOSURE_EXPANDABLE_SELECTOR) || disclosure.tagName === 'BUTTON') return disclosure
+// 否则交给行内的前导按钮；行内没有按钮就是 null
+const toggle = target.closest(FOLD_TOGGLE_SELECTOR)
+return toggle !== null && disclosure.contains(toggle) ? toggle : null
+```
+
+`DISCLOSURE_EXPANDABLE_SELECTOR = '[data-expandable="true"]'`——宿主三个版本都写这个标记（rc.5 3 处 / alpha.3 4 处 / alpha.4 2 处），已核对。
+
+同时 `foldExpandedBody` 改为从**行**解析（控件可能是行内按钮，也可能是行本身），否则从按钮出发找不到 body。
+
+### 新增 3 条用例（`fold-open.html`）
+
+| 用例 | 旧代码 | 新代码 |
+| --- | --- | --- |
+| 可展开的行是它自己的控件 | ✔ | ✔ |
+| 行不是控件时，从前导按钮折叠、按行内文字不折叠 | **✖** | ✔ |
+| 没有 body 可开的行不是折叠控件 | **✖** | ✔ |
+
+中间那条我第一版期望值写错了：以为按行内文字也该折。`expandOnRowClick: false` 正是宿主设置的——只有按钮折，文字不折。**是期望错、代码对**，已按真实语义改。
+
+### 规模与验证
+
+lib/client.js 256084 bytes；typecheck 通过；npm test 37/37；npm run test:dom **57/57** 连跑两次稳定；零引用导出 0。
+
+### 没做的，等实测
+
+`f027c96` 第三条是 `--dsh-composer-height` 在 alpha.4 的行为变化：宿主在 `scroll` / `root` / `composerSeat` 上把它复位成 `initial`，导致运行中的行读不到输入区高度。上游的做法是新增 `chat-wait/composer-height.ts`（67 行）把 scrollport 的实时值转发到每个运行行。
+
+**本插件没有 `chat-wait` 这个特性，也没有任何「运行行贴底」的实现。** 这是缺失能力而不是回归；它改变的是宿主自己的行，不是本插件现有特性。按 §1 先不做——除非在 alpha.4 上看到运行行没贴着输入区。
+
 ## 0.4.26 — 2026-12-06
 
 ### 第 3、4 步：清掉因删除而变死的代码与令牌

@@ -139,6 +139,12 @@ export const CHAT_ANSWER_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="${ASSISTANT_ST
 export const PROCESS_ACTIVITY_SELECTOR = 'button[data-process-activity]'
 /** A fold: the host's DisclosureRow, and every other control that opens and closes something. */
 export const DISCLOSURE_ROW_SELECTOR = '[data-disclosure-row]'
+/**
+ * A DisclosureRow that has a body to open; a row without one draws no chevron.
+ * From 0.2.3-alpha.4 the host renders open DisclosureRows that are not expandable
+ * (a Verbose-mode program call), so a press on one must not start a roll.
+ */
+export const DISCLOSURE_EXPANDABLE_SELECTOR = '[data-expandable="true"]'
 /** Optional DisclosureRow wrapper; when present, the body is its sibling rather than the row's. */
 export const DISCLOSURE_HEADER_SELECTOR = '[data-disclosure-header]'
 /**

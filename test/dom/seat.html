@@ -127,13 +127,30 @@ const run = async () => {
   // 4. Opening it lists the whole catalog, with the current one marked.
   trigger.click()
   await frame(); await sleep(60)
-  const options = [...document.querySelectorAll('[role="option"]')]
-  const marked = options.filter(o => o.getAttribute('aria-selected') === 'true')
+  const options = [...document.querySelectorAll('[role="menuitemradio"]')]
+  const marked = options.filter(o => o.getAttribute('aria-checked') === 'true')
   cases.push({
     name: 'the panel lists every model and marks the one in use',
     ok: options.length === 3 && marked.length === 1 && marked[0].textContent.includes('Fast One'),
     detail: options.length + ' rows, ' + marked.length + ' marked',
   })
+
+  // 4b. The list is drawn the way the theme package draws it: one section per
+  // provider with its name on the rule, rows that carry the vendor lockup in
+  // the place of the vendor's word, and a check on the row in force.
+  {
+    const sections = [...document.querySelectorAll('.dsh-claude-model-group-section')]
+    const rules = sections.map(node => node.querySelector('.dsh-claude-model-rule-name')?.textContent ?? '')
+    const rowsIn = [...document.querySelectorAll('.dsh-claude-model-option')]
+    const checked = rowsIn.filter(node => node.getAttribute('aria-checked') === 'true')
+    cases.push({
+      name: 'the list groups by provider, with a rule over each group and a check on the row in force',
+      ok: sections.length === 2 && rules.join(',') === 'Acme,Zeta' && rowsIn.length === 3
+        && checked.length === 1,
+      detail: sections.length + ' sections ' + JSON.stringify(rules) + ', ' + rowsIn.length + ' rows, '
+        + checked.length + ' checked',
+    })
+  }
 
   // 5. Picking another one asks the host to select it.
   options[1].click()
@@ -250,6 +267,24 @@ const run = async () => {
       ok: panelNow !== null && document.querySelector(".dsh-claude-effort-popover") === null,
       detail: "panel " + (panelNow === null ? "closed" : "open")
         + ", card " + (document.querySelector(".dsh-claude-effort-popover") === null ? "closed" : "ALSO OPEN"),
+    })
+
+    // The row of a branded model draws the vendor lockup where the vendor word
+    // stood, and keeps the catalog name for assistive technology: the drawing is
+    // art, so it is hidden and a span beside it carries the whole name.
+    const branded = document.querySelector(".dsh-claude-model-option")
+    const lockup = branded?.querySelector(".dsh-claude-model-combine")
+    const alt = branded?.querySelector(".dsh-claude-model-combine-alt")
+    cases.push({
+      name: "a branded row draws the vendor lockup and still says the catalog name",
+      ok: lockup !== null && lockup !== undefined && lockup.getAttribute("aria-hidden") === "true"
+        && (alt?.textContent ?? "") === "DeepSeek-V4.1-Flash"
+        && (branded?.getAttribute("aria-label") ?? "") === "DeepSeek-V4.1-Flash"
+        && (branded?.getAttribute("data-brand") ?? "") === "deepseek",
+      detail: "lockup " + (lockup === null || lockup === undefined ? "absent" : "present")
+        + ", alt \"" + (alt?.textContent ?? "absent") + "\""
+        + ", brand \"" + (branded?.getAttribute("data-brand") ?? "absent") + "\""
+        + ", label \"" + (branded?.getAttribute("aria-label") ?? "absent") + "\"",
     })
     levelBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
     await frame(); await sleep(160)

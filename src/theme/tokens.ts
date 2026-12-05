@@ -37,6 +37,12 @@ export const MOTION = {
   '--dsh-claude-duration-slide': '240ms',
   '--dsh-claude-duration-stream-fade': '240ms',
   '--dsh-claude-duration-step': '500ms',
+  // A line that only separates: the provider rule above a group of models.
+  '--dsh-claude-divider': 'var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12))',
+  // The font a vendor lockup's own wordmark is set in. The theme package picks
+  // per appearance (its own serif for Claude, the system face otherwise); this
+  // port has no font of its own to ship, so it takes the host's family.
+  '--dsh-claude-font-brand': 'var(--dsw-font-family, ui-sans-serif, system-ui, sans-serif)',
   '--dsh-claude-ease-standard': 'ease',
   '--dsh-claude-ease-out': 'ease-out',
   '--dsh-claude-ease-roll': 'cubic-bezier(0.4, 0, 0.2, 1)',

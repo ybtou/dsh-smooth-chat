@@ -2,6 +2,38 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.6 — 2026-12-05
+
+### 模型列表按上游重画：分节、标题细线、厂商标识、当前项打勾
+
+列表行原本是「名字 + 右侧提供方名」，现在是上游的结构：
+
+- **每个提供方一节**，节首一条细线，名字骑在线上（`dsh-claude-model-rule` / `-rule-name`），模型名不再拖着提供方。
+- **行是共享的 popover item**（`dsh-claude-popover-item dsh-claude-model-option`）：文本块 `dsh-claude-model-copy` + 尾部 `dsh-claude-popover-check`，`role="menuitemradio"` + `aria-checked`，当前项由勾表示而不是底色。
+- **厂商标识**：品牌规则（41 条）先试模型 id、再试显示名，命中的行把厂商的词换成标识（`dsh-claude-model-combine`），并带 `data-brand` 让厂商自己的排版生效。标识是美术，所以 `aria-hidden`，旁边一个隐藏 span 与 `aria-label` 一起保留目录里的原名。
+
+CSS 由 `.debug/extract-rows-css.mjs` 从上游 `features/model/model-picker.css` 与 `shared/popover.css` 按选择器提取（403 行，只保留实际渲染的类），body 印章换成本插件的；补两个 token：`--dsh-claude-divider`（宿主 border-l1）与 `--dsh-claude-font-brand`（本插件没有自带字体，取宿主字体族）。
+
+**资产进了仓库**：`assets/combine/`（43 个标识，312K）与 `assets/model-brands.json`（41 条规则，6.5K），由 `scripts/gen-brand-data.mjs` 生成 `brand-data.generated.ts`（245K）。生成器按上游构建的方式校验每个标识：单行、可缩放、带 `data-combine-word`。NOTICE.md 记了来源（上游的 lobe-icons combine 图标，版权归各厂商）。
+
+### 代价：bundle 从 325K 到 586K
+
+43 个标识是 245K 的字符串，进去就翻倍。这是「与上游一致」的真实价格，不是失误：上游也是这么内嵌的（它的构建把同一批 SVG 写进 `virtual:…generated`）。若要压回来，只能按实际用到的厂商裁剪 —— 告诉我你机器上出现过哪些厂商，我可以只保留它们。
+
+### 推理等级卡片的宽度
+
+原来写的是 `width: 20rem` + content-box：rem 跟随宿主根字号（宿主不保证是 16px），加上内边距后外宽会超出预期。现在照上游的数值与盒模型：`box-sizing: border-box`、`min-width: 264px`、`width: 320px`、`max-width: min(320px, 100vw - 16px)`。
+
+### 规模与验证
+
+源文件 139 个；lib/client.js **586151 bytes**（0.3.5 是 325474，+260K = 标识 245K + 列表 CSS）。typecheck 通过；npm test 14/14；npm run test:dom **63/63** 连跑两次稳定（新增 2 例：列表按提供方分节且标题骑在细线上、当前项打勾；品牌行画出标识并保留目录原名与 data-brand）；零引用导出 0（生成器曾多输出一张空的 PROVIDER_BRANDS，已去掉）。
+
+### 量过但没改
+
+- 上游的分组折叠（每节可折起、记住选择）、描述行、发布标签、速率徽标没有移植：它们各自依赖上游自己的状态（`modelGroupsFolded` 偏好、modelDescriptions 开关、peakrate 特性）。要它们得连那些一起搬。
+- 上游的搜索框在有子菜单时才出现；本插件的搜索仍是「目录超过 4 个模型时出现」，位置与样式未改。
+- 标识是内嵌 SVG，颜色靠 `currentColor` 跟随行的文字色；深浅主题下是否都清晰，要真机看一眼。
+
 ## 0.3.5 — 2026-12-05
 
 ### 一次只开一张卡：面板不该跟着等级卡片一起出现

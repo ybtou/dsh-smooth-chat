@@ -220,7 +220,14 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat > .dsh-claude-effort-popover {
   left: auto;
   right: 0;
   bottom: calc(100% + 6px);
-  width: 20rem;
+  /* Upstream sizes this card in px and assumes the border box: 264px at the
+     least, 320px at the most, less the page margin on a narrow page. A rem
+     width follows the root font size, which the host does not promise, so the
+     card could come out wider than the composer it hangs from. */
+  box-sizing: border-box;
+  min-width: 264px;
+  width: 320px;
+  max-width: min(320px, calc(var(--dsh-claude-page-width, 100vw) - 16px));
   padding: 10px 12px 12px;
   border: 0.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
   border-radius: 12px;

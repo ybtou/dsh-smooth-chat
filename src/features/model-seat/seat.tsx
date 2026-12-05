@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type { ModelCatalogSnapshot, ModelDirectory, ModelEntry, ModelGroup, ModelSelectResult, ModelSelection } from '../../contracts/slots'
 import { EffortCard, EffortTrigger, useEffortReading } from './effort'
+import { labelParts, modelBrand } from './brand'
 
 /**
  * The composer's model seat, drawn by this plugin.
@@ -121,7 +122,10 @@ function rowShown(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number], setting
   return true
 }
 
-/** The catalog's models flattened to what a row needs. */
+/**
+ * The catalog's models flattened to what a row needs, and the groups they came
+ * from: the list draws one section per provider, so both shapes are wanted.
+ */
 function rowsOf(groups: readonly ModelGroup[]) {
   const rows: { provider: string, group: string, model: ModelEntry }[] = []
   for (const group of groups) {
@@ -132,6 +136,34 @@ function rowsOf(groups: readonly ModelGroup[]) {
     for (const model of group.models) rows.push({ provider: group.id, group: label, model })
   }
   return rows
+}
+
+/** The catalog's groups in the order the host lists them, each with its own rows. */
+function sectionsOf(groups: readonly ModelGroup[]) {
+  return groups.map((group) => ({
+    id: group.id,
+    // A group the reader sees by its name; the id is what a selection names.
+    name: group.name ?? group.id,
+    models: group.models,
+  }))
+}
+
+/**
+ * One model's name line: the vendor's lockup in the place of its word, the
+ * words around it, and the whole display name for assistive technology. A
+ * model no rule claims shows its name as plain text.
+ */
+function ModelName(props: { name: string, brand: string | null }) {
+  const parts = labelParts(props.name, props.brand)
+  if (parts === null) return <span className="dsh-claude-model-name">{props.name}</span>
+  return (
+    <span className="dsh-claude-model-name">
+      {parts.head !== '' && parts.head}
+      <span className="dsh-claude-model-combine" aria-hidden="true" dangerouslySetInnerHTML={{ __html: parts.svg }} />
+      {parts.tail !== '' && parts.tail}
+      <span className="dsh-claude-model-combine-alt">{props.name}</span>
+    </span>
+  )
 }
 
 /** Whether this row is the one in use. */
@@ -178,6 +210,7 @@ export function ModelSeat(props: SeatKit) {
   }, [open])
 
   const rows = rowsOf(snapshot.groups ?? [])
+  const sections = sectionsOf(snapshot.groups ?? [])
   const current = snapshot.current
   const currentRow = rows.find(row => isCurrent(current, row))
   const label = currentRow?.model.name ?? (current === null ? '选择模型' : current.model)
@@ -288,21 +321,44 @@ export function ModelSeat(props: SeatKit) {
             <button type="button" role="tab" aria-selected={open === 'settings'} onClick={() => setOpen('settings')}>动效</button>
           </div>
           {open === 'models' ? (
-            <div className="dsh-smooth-chat-panel-body" role="listbox">
+            <div className="dsh-smooth-chat-panel-body dsh-claude-popover-body" role="listbox">
               {rows.length === 0 && <p className="dsh-smooth-chat-panel-empty">目录还在加载，或这个会话没有可用模型。</p>}
-              {rows.map((row) => (
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={isCurrent(current, row)}
-                  className="dsh-smooth-chat-model"
-                  key={row.provider + '\u0000' + row.model.id}
-                  onClick={() => choose(row)}
-                >
-                  <span className="dsh-smooth-chat-model-name">{props.resolveText(row.model.name)}</span>
-                  <span className="dsh-smooth-chat-model-group">{props.resolveText(row.group)}</span>
-                  {pending === row.model.id && <span className="dsh-smooth-chat-model-pending">…</span>}
-                </button>
+              {sections.map((section) => (
+                <div className="dsh-claude-model-group-section" key={section.id}>
+                  {/* The provider name rides the rule itself rather than trailing
+                      each model: one quiet line above the group says who serves
+                      it, and the model names stay clean. */}
+                  <div className="dsh-claude-model-rule">
+                    <span className="dsh-claude-model-rule-name">{props.resolveText(section.name)}</span>
+                  </div>
+                  <div className="dsh-claude-model-group-models">
+                    {section.models.map((model) => {
+                      const row = { provider: section.id, group: section.name, model }
+                      const selected = isCurrent(current, row)
+                      const brand = modelBrand(model.id, model.name)
+                      return (
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          aria-label={props.resolveText(model.name || model.id)}
+                          data-brand={brand ?? undefined}
+                          className="dsh-claude-popover-item dsh-claude-model-option"
+                          key={section.id + '\u0000' + model.id}
+                          onClick={() => choose(row)}
+                        >
+                          <span className="dsh-claude-model-copy">
+                            <span className="dsh-claude-model-line">
+                              <ModelName name={props.resolveText(model.name || model.id)} brand={brand} />
+                              {pending === model.id && <span className="dsh-smooth-chat-model-pending">…</span>}
+                            </span>
+                          </span>
+                          <span className="dsh-claude-popover-check" aria-hidden="true" />
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
               ))}
               {snapshot.error != null && <p className="dsh-smooth-chat-panel-error">{snapshot.error.code}: {snapshot.error.message}</p>}
               {failure !== null && <p className="dsh-smooth-chat-panel-error">{failure}</p>}

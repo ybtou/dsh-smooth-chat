@@ -9,6 +9,10 @@
 - `packages/client/src/features/chat-send/` → `src/features/chat-send/`
 - `packages/client/src/features/row-skip/` → `src/features/row-skip/`
 - `packages/engine/src/`（frame、bus、size-bus、scroll-ease、scroll-owner、chat-dom、host-seats、stylesheet、skin）→ `src/engine/`
+- `packages/client/src/features/model/`（brand、rows 的行结构、model-picker.css 的列表规则）与 `shared/popover.css` 的行外壳 → `src/features/model-seat/`
+- `packages/assets/src/icons/combine/*.svg`（43 个厂商标识）与 `packages/client/data/model-descriptions.json` 的 `brands` 块 → `src/features/model-seat/brand-data.generated.ts`
+
+厂商标识本身来自上游的 `scripts/data/fetch-lobe-combines.py` 从 [lobe-icons](https://github.com/lobehub/lobe-icons) 取回的 combine 图标，版权归各自厂商所有；本插件按上游同样的方式原样内嵌，仅用于在模型列表里标识厂商。
 
 上游自身注明：对话区的增强动效改自 [alm-allen/dsh-chat-ux](https://github.com/alm-allen/dsh-chat-ux)（MIT）；reasoning-stream 改自 transitions.dev 的 "Reasoning stream"（MIT）。
 

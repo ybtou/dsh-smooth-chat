@@ -1,0 +1,183 @@
+{
+  "brands": {
+    "models": [
+      {
+        "match": "sensenova",
+        "brand": "sensenova",
+        "note": "This rule must precede Amazon Nova: the whole SenseNova name is one vendor, with `nova` never starting its own segment."
+      },
+      {
+        "match": "(^|[^a-z0-9])scnet($|-)",
+        "brand": "scnet"
+      },
+      {
+        "match": "deepseek",
+        "brand": "deepseek"
+      },
+      {
+        "match": "^(?!.*distill).*claude",
+        "brand": "claude",
+        "note": "Claude rows draw Claude's own lockup, not the parent Anthropic one: the label names the model line, and a wordmark has to match the word it stands in for — the same reason Grok rows draw Grok's rather than xAI's. Excluding distilled ids keeps third-party base models distilled from Claude (such as Gemma or Qwen variants) under their own vendor mark."
+      },
+      {
+        "match": "gpt|(^|[^a-z0-9])o[1-9](-|$)|(^|[^a-z0-9])codex($|-)",
+        "brand": "openai"
+      },
+      {
+        "match": "nano-?banana",
+        "brand": "nanobanana",
+        "note": "Nano Banana is a Gemini image model with its own identity in the catalog, so it draws its own lockup rather than the Gemini one."
+      },
+      {
+        "match": "gemma",
+        "brand": "gemma",
+        "note": "Gemma is Google's open model line, so it draws its own lockup rather than the parent Google one — the same reason Claude and Grok do."
+      },
+      {
+        "match": "gemini",
+        "brand": "gemini",
+        "note": "A Gemini row shows the model line's mark; the provider group header above it shows Google's, because providers resolve from `providers` and never from here."
+      },
+      {
+        "match": "glm",
+        "brand": "zai"
+      },
+      {
+        "match": "(^|[^a-z0-9])kimi($|[^a-z]|k\\d)|(^|[^a-z0-9])k3([._p-]?\\d)?($|-)",
+        "brand": "kimi",
+        "note": "The id can carry the serving provider's namespace (`cn:k3`, `moonshot/k3`, `morph-kimik3`), so the segment start accepts any character outside a letter or a digit while leaving unrelated words such as `kimiko` and `mk3` unclaimed. A version number belongs to the name (`k3.1`, `k3p1`), and `k3-256k` still ends on its hyphen."
+      },
+      {
+        "match": "qwen|(^|[^a-z0-9])qwq($|[^a-z0-9])",
+        "brand": "qwen"
+      },
+      {
+        "match": "step",
+        "brand": "stepfun"
+      },
+      {
+        "match": "minimax|(^|[:/])m[23]($|[._-])",
+        "brand": "minimax",
+        "note": "Short aliases (`m2`, `m3`, `cn:m3`, `openrouter/m3`, `m2-her`) only start at the id or after a provider namespace separator (`:` or `/`), leaving hyphenated third-party ids such as `bge-m3`, `humain-m3-preview` and `baichuan-m2-32b` unclaimed."
+      },
+      {
+        "match": "muse-(spark|ember|glimmer)|llama",
+        "brand": "meta"
+      },
+      {
+        "match": "celeris",
+        "brand": "celestoai"
+      },
+      {
+        "match": "mercury|inception",
+        "brand": "inception"
+      },
+      {
+        "match": "grok",
+        "brand": "grok",
+        "note": "Grok is the model line, xAI the company: a Grok row shows Grok's own mark, while the provider group header above it still shows xAI's, because providers resolve from `providers` and never from here."
+      },
+      {
+        "match": "doubao|seed|volc",
+        "brand": "bytedance"
+      },
+      {
+        "match": "ernie",
+        "brand": "baidu"
+      },
+      {
+        "match": "hunyuan|(^|[^a-z0-9])hy(\\d|-?mt)",
+        "brand": "tencent",
+        "note": "The id can carry the serving provider's namespace (`cn:hy3`, `openrouter/hy3`), so the segment start accepts any character outside a letter or a digit. Requiring `hy` to start a segment is what leaves `shy-mt2` unclaimed."
+      },
+      {
+        "match": "mistral|magistral|codestral|devstral|ministral|pixtral|voxtral|mixtral",
+        "brand": "mistral"
+      },
+      {
+        "match": "north|command-?[ar]|cohere",
+        "brand": "cohere"
+      },
+      {
+        "match": "phi-?\\d|(^|[^a-z0-9])mai-?code",
+        "brand": "microsoft"
+      },
+      {
+        "match": "(^|[^a-z0-9])nova(-|$)",
+        "brand": "nova",
+        "note": "The vendor name has to start a segment and end one: unanchored, this rule claims `sensenova-6.8-flash-lite` for Amazon and lands that lockup in the middle of the name."
+      },
+      {
+        "match": "mimo",
+        "brand": "xiaomimimo"
+      },
+      {
+        "match": "longcat",
+        "brand": "longcat"
+      },
+      {
+        "match": "sonar|perplexity",
+        "brand": "perplexity"
+      },
+      {
+        "match": "(^|[^a-z0-9])beam($|[^a-z0-9])",
+        "brand": "reflection",
+        "note": "Beam is Reflection's own line, so its rows draw the vendor's lockup — whose word is the vendor's, and the catalog's own name never spells it (`Beam Free · OpenCode Go`), so the label leads with the lockup instead of replacing a word in it. Word boundaries keep unrelated words containing `beam` unclaimed."
+      },
+      {
+        "match": "nemotron",
+        "brand": "nvidia"
+      },
+      {
+        "match": "(^|[^a-z0-9])(ling[._-]?\\d|bailing|ant-?ling)",
+        "brand": "ling",
+        "note": "Anchored to a version digit or explicit prefix so English words containing `ling` (such as `inkling`) stay unclaimed."
+      },
+      {
+        "match": "(^|[^a-z0-9])solar($|[^a-z0-9])",
+        "brand": "upstage"
+      },
+      {
+        "match": "(^|[^a-z0-9])lfm\\d?($|[^a-z0-9])",
+        "brand": "liquid"
+      },
+      {
+        "match": "jamba|(^|[^a-z0-9])ai21($|[^a-z0-9])",
+        "brand": "ai21"
+      },
+      {
+        "match": "^(?!.*(muse|codex)).*(^|[^a-z0-9])spark([._-]?x|\\d|-(lite|pro|max|ultra|4|v\\d)|$)",
+        "brand": "spark",
+        "note": "Sits after Meta (`muse-spark`) and OpenAI (`codex-spark`) and explicitly excludes them so iFlytek Spark never claims either."
+      },
+      {
+        "match": "granite",
+        "brand": "ibm"
+      },
+      {
+        "match": "openpangu|(^|[^a-z0-9])pangu($|[^a-z0-9])",
+        "brand": "huawei"
+      },
+      {
+        "match": "(^|[^a-z0-9])fugu($|[^a-z0-9])|sakana",
+        "brand": "sakana"
+      },
+      {
+        "match": "kat-?coder|kwaikat",
+        "brand": "kwaikat"
+      },
+      {
+        "match": "(^|[^a-z0-9])inkling($|[^a-z0-9])",
+        "brand": "thinkingmachines"
+      },
+      {
+        "match": "apodex",
+        "brand": "apodex"
+      },
+      {
+        "match": "motif",
+        "brand": "motif"
+      }
+    ]
+  }
+}

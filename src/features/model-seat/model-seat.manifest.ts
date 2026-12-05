@@ -15,6 +15,10 @@ export default {
   contracts: ['composer.model', 'composer.overlay'],
   stylesheets: [
     { file: 'model-seat.css', rank: 240 },
+    // The model list as the theme package draws it (sections, rules, rows,
+    // lockups, the check). Extracted from its two sheets by
+    // .debug/extract-rows-css.mjs.
+    { file: 'model-rows.css', rank: 242 },
     // The effort card and slider rules, ported from the theme package
     // effort/effort-picker.css with this plugin body stamp.
     { file: 'effort-slider.css', rank: 241 },

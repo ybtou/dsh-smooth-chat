@@ -91,7 +91,7 @@ export function createRevealState(): RevealState {
     slowFrames: 0,
     yieldUntil: 0,
     cancelPaintFrame: null,
-    skips: { yielded: 0, firstSight: 0 },
+    skips: { yielded: 0, firstSight: 0, burst: 0, rewrite: 0, noRanges: 0, noAlign: 0, tooMany: 0 },
     baselinePending: false,
   }
 }
@@ -127,5 +127,20 @@ export interface RevealState {
    * (a row the host remounted, or history). A report of 'no fade' without
    * these numbers is a guess.
    */
-  skips: { yielded: number, firstSight: number }
+  skips: {
+    /** The main thread was busy: the batch's characters arrived solid. */
+    yielded: number
+    /** The container had no snapshot: history, or one the host remounted. */
+    firstSight: number
+    /** More characters arrived at once than a fade can stagger. */
+    burst: number
+    /** The batch rewrote a stretch too large to align. */
+    rewrite: number
+    /** Nothing in the new text was new. */
+    noRanges: number
+    /** The alignment gave up. */
+    noAlign: number
+    /** A burst past the limit of one fade. */
+    tooMany: number
+  }
 }

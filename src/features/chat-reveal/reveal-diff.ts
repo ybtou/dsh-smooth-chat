@@ -194,8 +194,14 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       const newMiddleLength = length - prefix - suffix
       if (newMiddleLength === 0) continue
       const available = Math.max(0, CHAT_REVEAL_ACTIVE_LIMIT - state.liveRuns.length)
-      if (oldMiddleLength === 0 && newMiddleLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
-      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) continue
+      if (oldMiddleLength === 0 && newMiddleLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) {
+        state.skips.burst += 1
+        continue
+      }
+      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) {
+        state.skips.rewrite += 1
+        continue
+      }
       // The middles are materialised only now, and only as far as the budget
       // above lets them be: the common batch (an append) leaves the old middle
       // empty and pays for nothing here.
@@ -206,18 +212,27 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // old middle every character is new and no alignment is needed; a
       // stretch the batch rewrote rather than closed is given up on.
       const matched = oldMiddle.length > 0 ? matchedCharacters(oldMiddle, newMiddle) : new Uint8Array(newMiddle.length)
-      if (matched === null) continue
+      if (matched === null) {
+        state.skips.noAlign += 1
+        continue
+      }
 
       // The unmatched new characters are the batch; consecutive ones merge
       // into one stretch.
       const addedRanges = addedCharacterRanges(matched, prefix)
-      if (addedRanges.length === 0) continue
+      if (addedRanges.length === 0) {
+        state.skips.noRanges += 1
+        continue
+      }
       // Too many characters at once do not fade: thousands together read as a
       // blur, and the segment count is the character count multiplied into
       // every frame (one Range per segment).
       let addedLength = 0
       for (const range of addedRanges) addedLength += range.end - range.start
-      if (addedLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
+      if (addedLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) {
+        state.skips.tooMany += 1
+        continue
+      }
 
       // The walk goes node by node rather than over the joined string: every
       // segment has to carry the element it renders in (that is where the step

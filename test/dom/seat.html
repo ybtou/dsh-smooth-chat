@@ -1,6 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>model seat: the host's seat, this plugin's panel</title>
+<!-- The plugin's own sheets, so a computed style here is the one the page
+     gets: a rule gated on an attribute nobody sets is caught by a case that
+     reads a colour, not by a case that reads a class name. -->
+<link rel="stylesheet" href="../../src/features/model-seat/model-seat.css">
+<link rel="stylesheet" href="../../src/features/model-seat/model-rows.css">
+<link rel="stylesheet" href="../../src/features/model-seat/effort-slider.css">
 <style>
   /* The tokens the effort field and its lattice read. The real page gets them
      from the plugin token sheet; the field treats an unpaintable token as a
@@ -18,6 +24,7 @@
   #seat { display: inline-block; }
   .dsh-smooth-chat-panel { position: static !important; }
 </style>
+<body data-dsh-smooth-chat>
 <div id="seat"></div>
 <script src="./seat.js"></script>
 <script>
@@ -338,6 +345,28 @@ const run = async () => {
         + ", ticks " + ticks
         + ', panel data-open ' + (document.querySelector('.dsh-smooth-chat-panel')?.getAttribute('data-open') ?? 'absent'),
     })
+
+    // The accent switch colours the level name in the card too, not only on the
+    // trigger. The ported sheet gated those rules on the theme package's own pref
+    // attribute, which this plugin never set — so the card's name stayed in the
+    // resting ink while the trigger beside it wore the ramp. The sheets are linked
+    // into this page, so a computed colour here is the real one.
+    {
+      const root = card?.querySelector('.dsh-claude-effort')
+      const value = root?.querySelector('.dsh-claude-effort-value')
+      const tinted = root?.hasAttribute('data-tint') === true
+      const ink = value instanceof HTMLElement ? getComputedStyle(value).color : ''
+      document.body.setAttribute('data-dsh-smooth-chat-effort-no-accent', '')
+      await frame()
+      const off = value instanceof HTMLElement ? getComputedStyle(value).color : ''
+      document.body.removeAttribute('data-dsh-smooth-chat-effort-no-accent')
+      await frame()
+      cases.push({
+        name: 'the accent switch colours the level name in the card, and takes it off',
+        ok: tinted && ink !== '' && off !== '' && off !== ink,
+        detail: 'tint ' + tinted + ', on ' + ink + ', off ' + off,
+      })
+    }
 
     // The other way round: the model panel is open, so the level card is not.
     trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true }))

@@ -304,26 +304,9 @@ body[data-dsh-smooth-chat] .dsh-claude-effort[data-empty] .dsh-claude-effort-val
 }
 
 /* ---------- reasoning-effort level ---------- */
-/* The second text of the composer's seat box (features/model/seat-box.ts): one
-   hit area of the row's one item, laid out by the row rather than pinned from a
-   box the page computes. The box's own rule carries its face, height and border
-   (features/composer/inline-bar.css), and this one carries what the level adds:
-   its colour. The box grows leftward from the row's right end, which is the edge
-   its card hangs from, so a level's name changing width moves nothing the reader
-   is pointing at. */
-body[data-dsh-smooth-chat] .dsh-claude-effort-btn {
-  /* The level keeps its words when the row is tight: the model's name is the
-     one that shortens, since a level cut to a letter names nothing. */
-  flex: none;
-  transition: opacity var(--dsh-claude-timing-feedback);
-}
-/* The level's words sit inside the seat box's own 2px tail, so both texts in
-   that box share one inner edge and the meter's reserved gap stays the only
-   space after them. */
-body[data-dsh-smooth-chat] .dsh-claude-effort-btn-label {
-  display: block;
-  padding: 0;
-}
+/* Upstream's own level button (dsh-claude-effort-btn) lived in its seat box; this
+   port draws its level as the trigger's second hit area (model-seat.css), so the
+   rules for that button are not carried. */
 /* The rung in force colours the trigger and the card's level name while the
    Composer tab's effort-accent row is on. The override writes the rung's place
    on a ramp (0 to 100) whose two ends are mixed from the theme's accent in
@@ -335,16 +318,18 @@ body[data-dsh-smooth-chat] .dsh-claude-effort-btn-label {
    lightness alone. A rung with
    no place on the ramp — the switch-off level, the model's own default level —
    leaves the attribute off and keeps the resting ink. */
-body[data-dsh-smooth-chat][data-dsh-claude-effort-accent] .dsh-claude-model-seat-effort > .dsh-claude-effort-btn[data-tint],
-body[data-dsh-smooth-chat][data-dsh-claude-effort-accent] .dsh-claude-effort[data-tint] {
+/* The switch is a mark on the body this plugin owns (effort.tsx writes it):
+   the theme package gated these rules on its own pref attribute, which this
+   port never set — so the card's level name stayed in the resting ink while
+   the trigger beside it wore the ramp. The ramp itself is one colour mix; the
+   hue shift upstream added on top is relative-colour syntax an older engine
+   drops, so the ink is the ramp. */
+body[data-dsh-smooth-chat]:not([data-dsh-smooth-chat-effort-no-accent]) .dsh-claude-effort[data-tint] {
   --dsh-claude-effort-ramp: color-mix(in oklch, var(--dsh-claude-effort-low, var(--dsw-alias-brand-primary)), var(--dsh-claude-effort-high, var(--dsw-alias-brand-primary)) calc(var(--dsh-claude-effort-tint, 0) * 1%));
-  --dsh-claude-effort-ink: hsl(from var(--dsh-claude-effort-ramp) calc(h + (359 * clamp(0, (h - 180) * 1000, 1) - h) * var(--dsh-claude-effort-tint, 0) * 0.0025) s l);
-}
-body[data-dsh-smooth-chat][data-dsh-claude-effort-accent] .dsh-claude-model-seat-effort > .dsh-claude-effort-btn[data-tint] {
-  color: var(--dsh-claude-effort-ink);
+  --dsh-claude-effort-ink: var(--dsh-claude-effort-ramp);
 }
 /* The open card's level name takes the same rung colour as the trigger. */
-body[data-dsh-smooth-chat][data-dsh-claude-effort-accent] .dsh-claude-effort[data-tint] .dsh-claude-effort-value,
-body[data-dsh-smooth-chat][data-dsh-claude-effort-accent] .dsh-claude-effort[data-tint] .dsh-claude-effort-value-preview {
+body[data-dsh-smooth-chat]:not([data-dsh-smooth-chat-effort-no-accent]) .dsh-claude-effort[data-tint] .dsh-claude-effort-value,
+body[data-dsh-smooth-chat]:not([data-dsh-smooth-chat-effort-no-accent]) .dsh-claude-effort[data-tint] .dsh-claude-effort-value-preview {
   color: var(--dsh-claude-effort-ink);
 }

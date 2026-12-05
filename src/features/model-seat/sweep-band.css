@@ -9,7 +9,9 @@
    cards, features/chat-fold/process-summary.ts on a running group's summary).
    The wash repeats the words in `data-text` and paints them again on the
    pseudo-element, clipped to the glyphs. */
-body[data-dsh-smooth-chat] :is(.dsh-claude-sweep, .dsh-claude-wash) {
+/* The wash is the theme package's own waiting-line treatment; this port draws
+   its sweep band on the rows it builds, so only its own class is named. */
+body[data-dsh-smooth-chat] .dsh-claude-sweep {
   position: relative;
 }
 
@@ -45,17 +47,6 @@ body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs[data-text]::after {
   content: attr(data-text);
 }
 
-/* The waiting line builds the band on every copy carrying words, and the paint
-   the reader picked decides whether it is drawn: the band stands out of the
-   page unless the sweep is the paint and the animation choice lets it move, so
-   under the wash or the reduced choice its motion stops with it. */
-body[data-dsh-smooth-chat] .dsh-claude-chat-wait .dsh-claude-sweep-band {
-  display: none;
-}
-
-body[data-dsh-smooth-chat][data-dsh-claude-status-motion="sweep"]:not([data-dsh-claude-motion="reduced"]) .dsh-claude-chat-wait .dsh-claude-sweep-band {
-  display: block;
-}
 
 /* The reader's animation choice (D40): the band is left out and the wash holds
    its still frame. The band has nothing to show once it stops; the reduced net

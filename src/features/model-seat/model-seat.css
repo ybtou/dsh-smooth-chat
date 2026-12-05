@@ -154,19 +154,6 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-model[aria-selected='true'] {
   font-weight: 500;
 }
 
-body[data-dsh-smooth-chat] .dsh-smooth-chat-model-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-body[data-dsh-smooth-chat] .dsh-smooth-chat-model-group {
-  margin-left: auto;
-  flex: none;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
-}
 
 body[data-dsh-smooth-chat] .dsh-smooth-chat-model-pending {
   flex: none;

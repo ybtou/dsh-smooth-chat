@@ -3,7 +3,8 @@
    (brand lockup, name, check). Extracted from features/model/model-picker.css
    and shared/popover.css by .debug/extract-rows-css.mjs, with this plugin body
    stamp. Only the classes the seat actually renders are kept. */
-body[data-dsh-smooth-chat] .dsh-claude-model-popover:not(.dsh-claude-model-popover-sub) .dsh-claude-popover-body {
+/* The card this port draws is its own panel, not the theme package's popover,
+   so the rules that size that popover's scrolling body are not carried. */
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -50,7 +51,8 @@ body[data-dsh-smooth-chat] .dsh-claude-model-cell {
 
 /* A description makes the row two lines — 16px name, 2px, 14px description —
    inside 1px of padding above and below, so 34px is its floor. */
-body[data-dsh-smooth-chat] .dsh-claude-model-option.dsh-claude-model-described {
+/* A description line makes a row two lines; this port draws names alone, so the
+   two-line rule is not carried. */
   min-height: 34px;
 }
 
@@ -171,14 +173,14 @@ body[data-dsh-smooth-chat] .dsh-claude-model-combine-alt {
 /* The row carries one description line, in the shell's language: the copy
    document is localized rather than stacked, so there is no second-language
    rule to style. */
-body[data-dsh-smooth-chat] .dsh-claude-model-desc {
+/* A description line under a name; this port draws names alone. */
   font-size: 11px;
   line-height: 14px;
   color: var(--dsw-alias-label-tertiary, #91888a);
 }
 
 /* The divider that closes the model list uses the separator in shared/popover.css. */
-body[data-dsh-smooth-chat] .dsh-claude-model-divider {
+/* The divider that closes the model list; this port has no footer to close. */
   margin: 2px 4px;
   flex: none;
 }
@@ -273,7 +275,8 @@ body[data-dsh-smooth-chat] .dsh-claude-model-group-models[hidden] {
   display: none;
 }
 
-body[data-dsh-smooth-chat] [data-dsh-claude-external-control="model-picker"] .dsh-claude-model-btn > .dsh-claude-model-tag {
+/* The tag on an external control's own button; this port has no external
+   control and never marks one. */
   margin-left: 6px;
 }
 /* A card's list: rows stacked with a hairline of air. */
@@ -285,7 +288,7 @@ body[data-dsh-smooth-chat] .dsh-claude-popover-body {
 }
 
 /* A line in place of rows: loading, or nothing to list. */
-body[data-dsh-smooth-chat] .dsh-claude-popover-status {
+/* A line in place of rows; this port writes its own empty line. */
   color: var(--dsw-alias-label-tertiary, #91888a) !important;
   font-size: 12px !important;
   line-height: 20px !important;
@@ -359,7 +362,7 @@ body[data-dsh-smooth-chat] .dsh-claude-popover-item-col .dsh-claude-popover-item
   line-height: 16px;
 }
 
-body[data-dsh-smooth-chat] .dsh-claude-popover-item-desc {
+/* The second line of a two-line row; this port draws one line. */
   font-size: 11px;
   line-height: 14px;
   color: var(--dsw-alias-label-tertiary, #91888a);

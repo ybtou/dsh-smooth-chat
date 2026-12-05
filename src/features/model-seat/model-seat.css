@@ -50,6 +50,20 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-label {
 body[data-dsh-smooth-chat] .dsh-smooth-chat-panel {
   position: absolute;
   z-index: 60;
+  /* Closed, the card keeps its layout box (placement reads it) while
+     visibility takes it out of the paint, out of hit-testing and out of the
+     tab order: opacity alone would leave every row reachable and the reader
+     focus parked on something invisible. */
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(var(--dsh-claude-scale-dropdown-exit));
+  scale: calc(var(--dsh-claude-scale-dropdown) / var(--dsh-claude-scale-dropdown-exit));
+  transition:
+    opacity var(--dsh-claude-duration-feedback) var(--dsh-claude-ease-standard),
+    transform var(--dsh-claude-duration-feedback) var(--dsh-claude-ease-standard),
+    scale var(--dsh-claude-duration-feedback) var(--dsh-claude-ease-standard),
+    visibility 0s var(--dsh-claude-duration-feedback);
   bottom: calc(100% + 8px);
   left: 0;
   display: flex;
@@ -66,6 +80,23 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-panel {
   background: var(--dsw-alias-bg-base, #fff);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
   overflow: hidden;
+  transform-origin: bottom right;
+}
+
+/* An open card is the whole of the interface for as long as it stands: it
+   fades and scales in over the open duration, and the delayed visibility keeps
+   the closing fade visible instead of dropping the card on the first frame. */
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel[data-open='true'] {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+  scale: 1;
+  transition:
+    opacity var(--dsh-claude-duration-open) var(--dsh-claude-ease-settle),
+    transform var(--dsh-claude-duration-open) var(--dsh-claude-ease-settle),
+    scale var(--dsh-claude-duration-open) var(--dsh-claude-ease-settle),
+    visibility 0s;
 }
 
 body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-tabs {
@@ -187,6 +218,41 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-hint {
   line-height: 18px;
   line-height: 1.4;
   color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+/* The group heading is its own control: the name rides the rule, and the caret
+   stays out of the way until the reader is on the group — a list of names does
+   not need a row of arrows. Folded, the caret turns to point at the name. */
+body[data-dsh-smooth-chat] .dsh-claude-model-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-model-group-caret {
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--dsh-claude-duration-feedback) var(--dsh-claude-ease-standard),
+    transform var(--dsh-claude-duration-feedback) var(--dsh-claude-ease-standard);
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-model-group-section:hover .dsh-claude-model-group-caret,
+body[data-dsh-smooth-chat] .dsh-claude-model-group-caret:focus-visible {
+  opacity: 1;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-model-group-toggle[aria-expanded='false'] .dsh-claude-model-group-caret {
+  opacity: 1;
+  transform: rotate(-90deg);
 }
 
 body[data-dsh-smooth-chat] .dsh-smooth-chat-switch input {

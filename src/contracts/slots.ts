@@ -56,7 +56,15 @@ export interface SlotsService {
   inject(key: string, factory: () => SlotHandle | void): void
   /** Register the entry; the returned handle releases the seat. */
   register(registration: SlotRegistration, component: SlotComponent<never>): SlotHandle
+  /** The entries that win one seat, highest priority first. */
+  entriesOfSlot(key: string): { options: { priority?: number, id?: string } }[]
 }
+
+/** The provider group the host's own API key serves; it leads the first level. */
+export const OFFICIAL_MODEL_GROUP = 'deepseek-official'
+
+/** The provider group the signed-in account serves; it leads when the key route is empty. */
+export const ACCOUNT_MODEL_GROUP = 'deepseek-account'
 
 /** One model as the host's catalog lists it. */
 export interface ModelEntry {
@@ -74,6 +82,12 @@ export interface ModelEntry {
     efforts: { id: string, name: string }[]
   }
 }
+
+/** The catalog row type the ported helpers name. */
+export type HostModelEntry = ModelEntry
+
+/** The catalog group type the ported helpers name. */
+export type HostModelGroup = ModelGroup
 
 /** One provider group of the catalog. */
 export interface ModelGroup {

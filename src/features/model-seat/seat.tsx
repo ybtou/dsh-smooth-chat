@@ -2,6 +2,11 @@ import * as React from 'react'
 import type { ModelCatalogSnapshot, ModelDirectory, ModelEntry, ModelGroup, ModelSelectResult, ModelSelection } from '../../contracts/slots'
 import { EffortCard, EffortTrigger, useEffortReading } from './effort'
 import { labelParts, modelBrand } from './brand'
+import { travelCardHeight } from './card-resize'
+import { ACCOUNT_MODEL_GROUP, OFFICIAL_MODEL_GROUP } from '../../contracts/slots'
+import { levelOneSections } from './level-one'
+import { modelComparator } from './model-order'
+import { releaseTag } from './release-tag'
 import { releaseSwappingText, setSwappingText } from './swapping-text'
 
 /**
@@ -124,6 +129,20 @@ export function rowShown(rows: typeof SEAT_ROWS, row: typeof SEAT_ROWS[number], 
 }
 
 /**
+ * How long a press outside leaves the card up. The theme package uses 150 for
+ * its own picker: the shared grace of 100 ran out while a pointer was still
+ * crossing the gap between the composer and the card.
+ */
+const CLOSE_DELAY_MS = 150
+
+/**
+ * How long a pointer rests on the trigger before the card opens by itself.
+ * The theme package schedules its open on the same kind of dwell, and the delay
+ * is what tells a hand passing over the composer from one that stopped on it.
+ */
+const HOVER_OPEN_MS = 120
+
+/**
  * The catalog's models flattened to what a row needs, and the groups they came
  * from: the list draws one section per provider, so both shapes are wanted.
  */
@@ -139,14 +158,39 @@ function rowsOf(groups: readonly ModelGroup[]) {
   return rows
 }
 
-/** The catalog's groups in the order the host lists them, each with its own rows. */
+/**
+ * The groups the card carries as its first level, each with the rows it draws.
+ *
+ * The theme package leads with one provider (its own API-key route, then the
+ * signed-in account) and follows with the quick providers the reader chose; a
+ * catalog with neither falls back to everything. The port keeps that rule and
+ * gives the reader no quick-provider list to begin with, so a catalog whose
+ * lead exists shows that lead and then every other provider with models —
+ * dropping a provider from a menu the reader cannot re-add it to would lose
+ * models outright.
+ */
 function sectionsOf(groups: readonly ModelGroup[]) {
-  return groups.map((group) => ({
-    id: group.id,
-    // A group the reader sees by its name; the id is what a selection names.
-    name: group.name ?? group.id,
-    models: group.models,
-  }))
+  const ordered = groups.filter(group => group.models.length > 0)
+  const lead = ordered.filter(group => group.id === OFFICIAL_MODEL_GROUP || group.id === ACCOUNT_MODEL_GROUP)
+  const chosen = groups.map(group => group.id)
+  const picked = [...lead, ...levelOneSections([...groups], chosen)]
+  // levelOneSections answers the same lead first, so the two lists are merged
+  // by id rather than concatenated: a provider appears once, in lead order.
+  const seen = new Set<string>()
+  const sections: { id: string, name: string, models: ModelEntry[] }[] = []
+  for (const group of [...picked, ...ordered]) {
+    if (seen.has(group.id)) continue
+    seen.add(group.id)
+    sections.push({
+      id: group.id,
+      // A group the reader sees by its name; the id is what a selection names.
+      name: group.name ?? group.id,
+      // One provider's rows: vendors lead, unbranded models follow by id. The
+      // order is the theme package's own (model-order.ts).
+      models: [...group.models].sort(modelComparator(modelBrand)),
+    })
+  }
+  return sections
 }
 
 /**
@@ -188,6 +232,18 @@ export function ModelSeat(props: SeatKit) {
   const { directory, available } = props
   const snapshot = useSnapshot(directory.store)
   const [open, setOpen] = React.useState<'models' | 'settings' | 'effort' | null>(null)
+  /**
+   * The card's close is delayed: a press outside folds it a beat later, so a
+   * pointer crossing the composer on its way to a row does not lose the menu.
+   * The theme package uses a longer grace than its shared one for exactly this
+   * (model-cards.ts: MODEL_CLOSE_DELAY), because its two cards sit apart.
+   */
+  const closeTimer = React.useRef<number | null>(null)
+  /** The dwell that opens the card; cleared when the pointer leaves first. */
+  const hoverTimer = React.useRef<number | null>(null)
+  /** The groups the reader folded; a map so a re-render keeps them. */
+  const [folded, setFolded] = React.useState<Record<string, boolean>>({})
+  const card = React.useRef<HTMLDivElement | null>(null)
   const [pending, setPending] = React.useState<string | null>(null)
   /** What the host said when a selection was refused, for the list to show. */
   const [failure, setFailure] = React.useState<string | null>(null)
@@ -197,16 +253,35 @@ export function ModelSeat(props: SeatKit) {
   // transcript and must not hold the page's attention once it is read.
   React.useEffect(() => {
     if (open === null) return
+    // A press outside folds the card a beat later, and a pointer that comes
+    // back inside in that beat keeps it up: the grace is what lets a hand
+    // travel to a row without losing the menu on the way.
+    const schedule = () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+      closeTimer.current = window.setTimeout(() => {
+        closeTimer.current = null
+        setOpen(null)
+      }, CLOSE_DELAY_MS)
+    }
+    const cancel = () => {
+      if (closeTimer.current === null) return
+      window.clearTimeout(closeTimer.current)
+      closeTimer.current = null
+    }
     const onPress = (event: PointerEvent) => {
       if (host.current !== null && event.target instanceof Node && host.current.contains(event.target)) return
-      setOpen(null)
+      schedule()
     }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(null) }
+    const onEnter = () => cancel()
     document.addEventListener('pointerdown', onPress, true)
     document.addEventListener('keydown', onKey, true)
+    document.addEventListener('pointermove', onEnter, true)
     return () => {
+      cancel()
       document.removeEventListener('pointerdown', onPress, true)
       document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('pointermove', onEnter, true)
     }
   }, [open])
 
@@ -297,6 +372,11 @@ export function ModelSeat(props: SeatKit) {
         disabled={!available}
         title={available ? '模型与动效设置' : '子代理会话不能选择模型'}
         onClick={() => setOpen(open === 'models' ? null : 'models')}
+        // The theme package opens its picker on a dwell as well as a press. A
+        // short dwell keeps a pointer merely passing over the composer from
+        // throwing a menu over the transcript.
+        onPointerEnter={() => { if (hoverTimer.current === null && open === null) hoverTimer.current = window.setTimeout(() => { hoverTimer.current = null; setOpen('models') }, HOVER_OPEN_MS) }}
+        onPointerLeave={() => { if (hoverTimer.current !== null) { window.clearTimeout(hoverTimer.current); hoverTimer.current = null } }}
       >
         <SwappingLabel text={props.resolveText(label)} />
       </button>
@@ -320,24 +400,59 @@ export function ModelSeat(props: SeatKit) {
       {/* One card at a time: the effort card is its own surface, so the panel
           stands only for its two pages. Rendering it for the effort card too
           put the switches page beside the slider. */}
-      {(open === 'models' || open === 'settings') && (
-        <div className="dsh-smooth-chat-panel" role="dialog" aria-label="模型与动效设置">
+      {/* The card stands for the seat's whole life and folds on data-open: a
+          menu that mounts and unmounts cannot fade, and its rows would lose
+          focus mid-press. */}
+      <div
+        className="dsh-smooth-chat-panel"
+        role="dialog"
+        aria-label="模型与动效设置"
+        data-open={open === 'models' || open === 'settings' ? 'true' : 'false'}
+        ref={card}
+      >
           <div className="dsh-smooth-chat-panel-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={open === 'models'} onClick={() => setOpen('models')}>模型</button>
             <button type="button" role="tab" aria-selected={open === 'settings'} onClick={() => setOpen('settings')}>动效</button>
           </div>
-          {open === 'models' ? (
+          {(open ?? 'models') === 'models' ? (
             <div className="dsh-smooth-chat-panel-body dsh-claude-popover-body" role="listbox">
               {rows.length === 0 && <p className="dsh-smooth-chat-panel-empty">目录还在加载，或这个会话没有可用模型。</p>}
-              {sections.map((section) => (
+              {sections.map((section) => {
+                // A group the reader folded stays folded; the heading is its control.
+                const shown = folded[section.id] !== true
+                const toggleGroup = () => {
+                  // The card reads its height BEFORE the content changes and
+                  // travels to the height that content gives it: without that
+                  // read the card paints at both heights for a frame.
+                  const from = card.current?.getBoundingClientRect().height ?? 0
+                  setFolded((state) => ({ ...state, [section.id]: shown }))
+                  if (card.current !== null) {
+                    requestAnimationFrame(() => {
+                      if (card.current !== null) travelCardHeight(card.current, from)
+                    })
+                  }
+                }
+                return (
                 <div className="dsh-claude-model-group-section" key={section.id}>
                   {/* The provider name rides the rule itself rather than trailing
                       each model: one quiet line above the group says who serves
                       it, and the model names stay clean. */}
                   <div className="dsh-claude-model-rule">
-                    <span className="dsh-claude-model-rule-name">{props.resolveText(section.name)}</span>
+                    <button
+                      type="button"
+                      className="dsh-claude-model-group-toggle"
+                      aria-expanded={shown}
+                      onClick={toggleGroup}
+                    >
+                      <span className="dsh-claude-model-rule-name">{props.resolveText(section.name)}</span>
+                      <span className="dsh-claude-model-group-caret" aria-hidden="true">
+                        <svg viewBox="0 0 8 8" width="8" height="8" focusable="false">
+                          <path d="M2 3l2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </span>
+                    </button>
                   </div>
-                  <div className="dsh-claude-model-group-models">
+                  <div className="dsh-claude-model-group-models" hidden={!shown}>
                     {section.models.map((model) => {
                       const row = { provider: section.id, group: section.name, model }
                       const selected = isCurrent(current, row)
@@ -356,6 +471,12 @@ export function ModelSeat(props: SeatKit) {
                           <span className="dsh-claude-model-copy">
                             <span className="dsh-claude-model-line">
                               <ModelName name={props.resolveText(model.name || model.id)} brand={brand} />
+                              {(() => {
+                                // A release tag rides the name: the theme package marks
+                                // the one model whose release the reader is choosing.
+                                const tag = releaseTag(section.id, model)
+                                return tag === null ? null : <span className="dsh-claude-model-tag">{tag}</span>
+                              })()}
                               {pending === model.id && <span className="dsh-smooth-chat-model-pending">…</span>}
                             </span>
                           </span>
@@ -365,7 +486,8 @@ export function ModelSeat(props: SeatKit) {
                     })}
                   </div>
                 </div>
-              ))}
+                )
+              })}
               {snapshot.error != null && <p className="dsh-smooth-chat-panel-error">{snapshot.error.code}: {snapshot.error.message}</p>}
               {failure !== null && <p className="dsh-smooth-chat-panel-error">{failure}</p>}
             </div>
@@ -399,8 +521,7 @@ export function ModelSeat(props: SeatKit) {
               ))}
             </div>
           )}
-        </div>
-      )}
+      </div>
     </div>
   )
 }

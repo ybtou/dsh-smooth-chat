@@ -47,6 +47,15 @@ export const MOTION = {
   '--dsh-claude-duration-slide': '240ms',
   '--dsh-claude-duration-stream-fade': '240ms',
   '--dsh-claude-duration-step': '500ms',
+  // A card opening or folding: long enough to read as travel, short enough that
+  // a reader pressing twice does not wait for it.
+  '--dsh-claude-duration-open': '250ms',
+  // A card taking a new height as its content changes (a folded group, a filter).
+  '--dsh-claude-duration-resize': '300ms',
+  '--dsh-claude-ease-settle': 'cubic-bezier(0.22, 1, 0.36, 1)',
+  // How far a card scales while it opens, and the resting scale it starts from.
+  '--dsh-claude-scale-dropdown': '0.97',
+  '--dsh-claude-scale-dropdown-exit': '0.99',
   // A line that only separates: the provider rule above a group of models.
   '--dsh-claude-divider': 'var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12))',
   // The font a vendor lockup's own wordmark is set in. The theme package picks

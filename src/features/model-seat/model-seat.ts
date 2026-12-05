@@ -5,6 +5,7 @@ import { ModelSeat } from './seat'
 import type { SeatKit } from './seat'
 import { motionSettingsKit, readMotion, subscribeMotion } from './settings'
 import { MotionSettingsTab } from './settings-tab'
+import { thirdPartyHoldsSeat } from './seat-ledger'
 
 /** The seat the host puts its own model button in; this entry stands in the same one. */
 const MODEL_SEAT = 'conversation.input.model'
@@ -41,7 +42,10 @@ export function install(ctx: HostContext, _ui: Ui) {
   let standIn: (() => SlotHandle) | null = null
   /** The settings page's own place in the host's dialog. */
   let tab: SlotHandle | null = null
+  /** The scope the seat registry lives in, read again when a switch turns it back on. */
+  let seatScope: { get(name: string): unknown } | null = null
   const fiber = ctx.inject(['slots', 'modelDirectories'], (scope) => {
+    seatScope = scope as unknown as { get(name: string): unknown }
     const slots = scope.get('slots') as SlotsService | undefined
     const models = scope.get('modelDirectories') as ModelDirectoriesService | undefined
     if (slots === undefined || slots === null || models === undefined || models === null) return
@@ -76,7 +80,15 @@ export function install(ctx: HostContext, _ui: Ui) {
           return kit as unknown as Record<string, unknown>
         },
     }, ModelSeat as never)
-    slots.inject(MODEL_SEAT, () => { if (readMotion().modelPicker) held = standIn?.() ?? null })
+    slots.inject(MODEL_SEAT, () => {
+      if (!readMotion().modelPicker) return
+      // Another plugin standing in this seat at a priority of its own wins it:
+      // the theme package yields there for the same reason (seat-ledger.ts) —
+      // a second entry would shadow it, and the reader installed that plugin
+      // on purpose.
+      if (thirdPartyHoldsSeat(slots)) return
+      held = standIn?.() ?? null
+    })
     // The switches keep a home of their own: the host's settings dialog,
     // where a plugin page is a tab. Without it, turning the seat switch off
     // would take the only way to turn it back on.
@@ -101,6 +113,8 @@ export function install(ctx: HostContext, _ui: Ui) {
       held?.release()
       held = null
     } else if (held === null) {
+      const slots = seatScope?.get('slots') as SlotsService | undefined
+      if (slots !== undefined && slots !== null && thirdPartyHoldsSeat(slots)) return
       held = standIn?.() ?? null
     }
   }

@@ -52,10 +52,12 @@ const makeStore = () => {
 
 /** What the host's slot service hands a seat: the entry it registered. */
 const makeSlots = () => {
-  const state = { injected: [], registrations: [], byName: {}, registration: null, component: null, holds: 0, released: 0 }
+  const state = { injected: [], registrations: [], byName: {}, registration: null, component: null, holds: 0, released: 0, entriesOfSlot: [] }
   return {
     state,
     inject(key, factory) { state.injected.push(key); factory() },
+    /** The entries that win a seat; empty unless a case says otherwise. */
+    entriesOfSlot() { return state.entriesOfSlot },
     register(registration, component) {
       // Two seats are filled now (the model button and the settings page), and
       // the second must not overwrite what the first case reads: the model
@@ -162,18 +164,56 @@ const run = async () => {
     })
   }
 
-  // 5. Picking another one asks the host to select it.
-  options[1].click()
+  // 4c. A group heading folds its models, and the card marks itself open.
+  {
+    const panel = document.querySelector('.dsh-smooth-chat-panel')
+    cases.push({
+      name: 'the card marks itself open while it stands',
+      ok: panel?.getAttribute('data-open') === 'true',
+      detail: 'data-open ' + (panel?.getAttribute('data-open') ?? 'absent'),
+    })
+    // The rows stay in the document and the content block carries the hidden
+    // state, which is how the theme package folds a group: the card takes the
+    // new height, and nothing is rebuilt to change a visibility.
+    const heading = document.querySelector('.dsh-claude-model-group-toggle')
+    const body = document.querySelector('.dsh-claude-model-group-models')
+    heading?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await frame(); await sleep(80)
+    const hiddenNow = body?.hasAttribute('hidden')
+    cases.push({
+      name: 'a group heading folds its models away, and says so',
+      ok: hiddenNow === true && heading?.getAttribute('aria-expanded') === 'false',
+      detail: 'content hidden ' + hiddenNow + ', aria-expanded ' + heading?.getAttribute('aria-expanded'),
+    })
+    // And back, so the cases after this one see the whole catalog.
+    heading?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await frame(); await sleep(80)
+    cases.push({
+      name: 'pressing the heading again brings the models back',
+      ok: body?.hasAttribute('hidden') === false && heading?.getAttribute('aria-expanded') === 'true',
+      detail: 'content hidden ' + body?.hasAttribute('hidden') + ', aria-expanded ' + heading?.getAttribute('aria-expanded'),
+    })
+  }
+
+  // 5. Picking another one asks the host to select it. The rows are ordered by
+  // vendor and then by id (model-order.ts), so 'another one' is the first row
+  // that is not the one in force.
+  const another = options.find(node => node.getAttribute('aria-checked') !== 'true')
+  const anotherName = another?.getAttribute('aria-label') ?? ''
+  another?.click()
   await frame(); await sleep(120)
+  // The card stands for the seat's whole life and folds on data-open, so the
+  // question is what the mark says, not whether a node exists.
+  const panelMark = () => document.querySelector('.dsh-smooth-chat-panel')?.getAttribute('data-open') ?? 'absent'
   cases.push({
-    name: 'picking a model closes the menu at once',
-    ok: document.querySelector('.dsh-smooth-chat-panel') === null,
-    detail: 'panel ' + (document.querySelector('.dsh-smooth-chat-panel') === null ? 'closed' : 'still open'),
+    name: 'picking a model folds the menu at once',
+    ok: panelMark() === 'false',
+    detail: 'panel data-open ' + panelMark(),
   })
   cases.push({
     name: 'picking a model asks the host to select it',
     ok: selected.length === 1 && selected[0].provider === 'acme' && selected[0].model === 'deep-1',
-    detail: JSON.stringify(selected),
+    detail: 'pressed "' + anotherName + '", selected ' + JSON.stringify(selected),
   })
 
   // 6. The switches page turns a switch off, keeps it, and tells the listeners.
@@ -293,21 +333,21 @@ const run = async () => {
       name: "the level opens a card of its own, holding the slider",
       ok: card !== null && card.getAttribute("data-open") === "true" && track !== null && track !== undefined
         && track.getAttribute("role") === "slider" && ticks === 4
-        && document.querySelector(".dsh-smooth-chat-panel") === null,
+        && (document.querySelector('.dsh-smooth-chat-panel')?.getAttribute('data-open') ?? 'absent') === 'false',
       detail: (card === null ? "no card" : "track " + (track === null || track === undefined ? "absent" : "role=" + track.getAttribute("role")))
         + ", ticks " + ticks
-        + ", panel " + (document.querySelector(".dsh-smooth-chat-panel") === null ? "closed" : "ALSO OPEN")
+        + ', panel data-open ' + (document.querySelector('.dsh-smooth-chat-panel')?.getAttribute('data-open') ?? 'absent'),
     })
 
     // The other way round: the model panel is open, so the level card is not.
     trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
     await frame(); await sleep(120)
-    const panelNow = document.querySelector(".dsh-smooth-chat-panel")
+    const panelNow = document.querySelector('.dsh-smooth-chat-panel')?.getAttribute('data-open') ?? 'absent'
     cases.push({
       name: "opening the model panel closes the level card",
-      ok: panelNow !== null && document.querySelector(".dsh-claude-effort-popover") === null,
-      detail: "panel " + (panelNow === null ? "closed" : "open")
-        + ", card " + (document.querySelector(".dsh-claude-effort-popover") === null ? "closed" : "ALSO OPEN"),
+      ok: panelNow === 'true' && document.querySelector('.dsh-claude-effort-popover') === null,
+      detail: 'panel data-open ' + panelNow
+        + ', card ' + (document.querySelector('.dsh-claude-effort-popover') === null ? 'closed' : 'ALSO OPEN'),
     })
 
     // The row of a branded model draws the vendor lockup where the vendor word
@@ -469,6 +509,32 @@ const run = async () => {
     stopRows()
     rowsRoot.unmount()
     await frame()
+  }
+
+  // 6a. Another plugin standing in the seat wins it, and this one yields.
+  {
+    const slots = makeSlots()
+    // The registry answers a shadowing entry: a priority that is not the host's 0.
+    slots.state.entriesOfSlot = [{ options: { priority: -1 } }]
+    const store = makeStore()
+    const services = {
+      slots,
+      modelDirectories: { directoryFor: () => ({ store, load: () => Promise.resolve(store.getSnapshot()), select: () => Promise.resolve({ ok: true }) }) },
+      sessions,
+      sessionsService: sessions,
+    }
+    const ctx = { get: (name) => services[name], effect: () => {}, inject(_names, callback) { callback({ get: (name) => services[name] }); return { dispose() {} } } }
+    installModelSeat(ctx, {})
+    cases.push({
+      name: 'a third-party entry in the seat is yielded to, not shadowed',
+      // The settings page still registers (it is a different seat); what must
+      // NOT happen is this plugin standing in the model seat.
+      ok: slots.state.byName['conversation.input.model'] === undefined
+        && slots.state.byName['settings.plugins.tab'] !== undefined,
+      detail: 'model seat ' + (slots.state.byName['conversation.input.model'] === undefined ? 'yielded' : 'TAKEN')
+        + ', settings page '
+        + (slots.state.byName['settings.plugins.tab'] === undefined ? 'absent' : 'present'),
+    })
   }
 
   // 6b. The switches keep a page of their own in the host's settings dialog:

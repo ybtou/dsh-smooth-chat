@@ -147,10 +147,16 @@ export function install() {
           },
           write() {
             cancelFrame = null
-            for (const row of laidOut) row.setAttribute(LAID_OUT_ATTR, '')
+            for (const row of laidOut) {
+              // A row that is still receiving characters is not marked at all:
+              // the stylesheet would skip a subtree that changes on every batch,
+              // which buys nothing (the row is on screen, it is being written)
+              // and costs the browser a relevance check per batch. The mark
+              // arrives when data-streaming goes (onStreamingFlip).
+              if (row.querySelector(STREAMING_SELECTOR) !== null) continue
+              row.setAttribute(LAID_OUT_ATTR, '')
+            }
             for (const [row, height] of laidOutHeights) {
-              // A row still receiving characters keeps no height: the next mount
-              // would stand at the size it had mid-answer.
               if (row.querySelector(STREAMING_SELECTOR) !== null) continue
               if (!Number.isFinite(height) || height <= 0) continue
               const key = rowHeightKey(row)
@@ -306,18 +312,19 @@ export function install() {
    * while characters were still arriving skipped its height (`schedule`'s
    * write), so it never got the mark that lets the stylesheet skip it — and a
    * closed turn's final answer row then joins every later batch's reflow with
-   * its whole markdown subtree. Re-queue only on removal: an element gaining
-   * `data-streaming` is a row that has not been laid out yet.
+   * its whole markdown subtree. So the mark comes off when the stream starts
+   * (a row that was laid out as an empty shell must not be skipped while it is
+   * being written into) and the row is queued again when it ends.
    */
   const onStreamingFlip = (records: MutationRecord[]) => {
     for (const record of records) {
       if (record.type !== 'attributes') continue
       const target = record.target
       if (!(target instanceof Element)) continue
-      if (target.hasAttribute(STREAMING_ATTRIBUTE)) continue
       const row = target.closest<HTMLElement>(ROW_SELECTOR)
       if (row === null) continue
       unmark(row)
+      if (target.hasAttribute(STREAMING_ATTRIBUTE)) continue
       waiting.add(row)
     }
     schedule()

@@ -1,10 +1,16 @@
-/* The scroller's anchor is off somewhere behind the host's sheets, so a block
-   collapsing after the answer finishes does not hold what the reader sees: the
-   content above it is left where the clamp puts it, and the whole column moves
-   in one frame. Turned back on, the browser keeps the visible block still while
-   the content around it changes size; the slide takes the host's own write on
-   top of that. */
-body[data-dsh-smooth-chat][data-dsh-claude-chat-follow] [data-conversation-scroll] {
+/* The host turns scroll anchoring off on the scroller while it follows the tail
+   ([data-conversation-scroll]:has([data-chat-following-tail]) { overflow-anchor: none }),
+   and that is right: while an answer streams it pins the end itself, and this
+   plugin's slide puts back what the pin pushed up. Anchoring on top of both
+   would ask the browser for a second layout pass over the transcript on every
+   frame, to compute an adjustment the pin and the slide have already made.
+
+   Once nothing streams, the host's own rule no longer applies and anchoring is
+   what keeps the visible block still while a finished answer's blocks collapse:
+   without it the column lands wherever the clamp puts it, in one frame. So the
+   anchor is turned on for exactly that window, and left off while a stream or a
+   shimmer runs. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-follow] [data-conversation-scroll]:not(:has([data-streaming], [data-shimmer])) {
   overflow-anchor: auto;
 }
 

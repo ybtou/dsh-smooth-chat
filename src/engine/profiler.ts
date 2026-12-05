@@ -73,6 +73,7 @@ export function installProfiler(_ctx: HostContext): () => void {
     const q = (p: number) => sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]
     const lines: string[] = []
     lines.push('dsh-smooth-chat · last 10 s')
+    lines.push('features ' + (document.body.getAttribute('data-dsh-smooth-chat-features') ?? 'none') + (window.location.hash.includes('smooth-chat-off') ? '  (off: ' + (window.location.hash.match(/smooth-chat-off=([\w,-]+)/)?.[1] ?? '') + ')' : ''))
     lines.push('frames ' + sorted.length + '  gap p50 ' + q(0.5).toFixed(1) + '  p95 ' + q(0.95).toFixed(1) + '  p99 ' + q(0.99).toFixed(1) + '  max ' + (sorted[sorted.length - 1] ?? 0).toFixed(1) + ' ms')
     lines.push('frames >50ms ' + gaps.filter((g) => g.ms > 50).length + '  >100ms ' + gaps.filter((g) => g.ms > 100).length + '   longtasks ' + longTasks.length + ' (' + longTasks.reduce((a, g) => a + g.ms, 0).toFixed(0) + ' ms, max ' + (longTasks.reduce((a, g) => Math.max(a, g.ms), 0)).toFixed(0) + ')')
     lines.push('reveal paint ' + paintCalls + ' calls  ' + paintTotal.toFixed(0) + ' ms  max ' + paintMax.toFixed(1))

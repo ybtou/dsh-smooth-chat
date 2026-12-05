@@ -46,9 +46,15 @@ export function installChatMotion(ctx: HostContext) {
   const order = [...FEATURES].sort((left, right) => left.order - right.order)
   const stops: (() => void)[] = []
   const ui: Ui = {}
+  // #smooth-chat-off=chatFollow,chatReveal leaves those features out, so a stall
+  // can be bisected on the machine it happens on without rebuilding anything.
+  const switchedOff = new Set((window.location.hash.match(/smooth-chat-off=([\w,-]+)/)?.[1] ?? '').split(',').filter(Boolean))
+  const installed: string[] = []
 
   for (const feature of order) {
     if (ownedByPeer(feature)) continue
+    if (switchedOff.has(feature.id)) continue
+    installed.push(feature.id)
     try {
       const own = feature.install(ctx, ui) ?? (() => {})
       stops.push(() => {
@@ -63,9 +69,13 @@ export function installChatMotion(ctx: HostContext) {
     }
   }
 
+  // The panel names what is in force, so a bisect is readable from the picture alone.
+  document.body.setAttribute('data-dsh-smooth-chat-features', installed.join(','))
+
   return function teardown() {
     for (const stop of stops.reverse()) stop()
     stopProfiler?.()
+    document.body.removeAttribute('data-dsh-smooth-chat-features')
     document.body.removeAttribute(STYLE_STAMP_ATTR)
     document.body.removeAttribute(VERSION_ATTR)
     stopSheet()

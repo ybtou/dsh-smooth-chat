@@ -12,18 +12,26 @@ export const CHAT_REVEAL_BURST_LIMIT = 10000
 export const CHAT_REVEAL_ACTIVE_LIMIT = 2048
 /** How many characters a container that just appeared may hold and still count as "the start of an answer". */
 export const CHAT_REVEAL_FIRST_SIGHT_LIMIT = 200
-/** A gap between frames longer than this means no frame was drawn in between (a hidden page, or a held-up main thread). */
-export const CHAT_REVEAL_FRAME_GAP_MS = 40
+/**
+ * A gap between frames longer than this means no frame was drawn in between (a
+ * held-up main thread). It is a stall, not a slow page: a host that renders a
+ * markdown batch in 50 ms is working, and the fade has to keep its own clock
+ * there. Compensating a merely slow frame would advance every segment by one
+ * nominal frame per drawn frame, so a 240 ms fade would take 720 ms at 50 ms a
+ * frame and 1.4 s at 100 ms — text sitting faint long after it arrived, which
+ * reads as the stream stalling.
+ */
+export const CHAT_REVEAL_FRAME_GAP_MS = 120
 /** A normal frame at 60 Hz; the compensation subtracts it from the blank so segments continue where they were. */
 export const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
-/** A frame gap longer than this counts as slow: under 20 fps the fade's steps sit for tens of milliseconds each. */
-export const CHAT_REVEAL_SLOW_FRAME_MS = 50
-/** This many slow frames in a row before the engine gives way; one long task must not switch the fade off. */
-export const CHAT_REVEAL_SLOW_FRAME_RUN = 4
+/** A frame gap longer than this counts as slow: under 8 fps the fade's steps sit for tens of milliseconds each. */
+export const CHAT_REVEAL_SLOW_FRAME_MS = 120
+/** This many slow frames in a row before the engine gives way; a busy page is not a reason to switch the fade off. */
+export const CHAT_REVEAL_SLOW_FRAME_RUN = 6
 /** A gap this long is a hidden page (rAF stopped), not a busy main thread. */
 export const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
 /** How long after giving way new characters are let through at full strength. */
-export const CHAT_REVEAL_YIELD_MS = 3000
+export const CHAT_REVEAL_YIELD_MS = 1500
 /** The most characters the rewritten middle may hold and still be diffed; beyond it the whole block was rewritten. */
 export const CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096
 /** The most characters a diffed rewrite may add and still animate. */

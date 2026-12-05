@@ -34,9 +34,11 @@ dsh plugin --profile web add <owner>/dsh-smooth-chat    # GitHub
 - 页面上有 `dsh-chat-ux` 时整个插件让位（它的交互与本插件同源，会叠加）。
 - 页面上有 `dsh-claude-style` 时只保留长会话排版优化，其余让位。
 
-## 卡顿采样
+## 卡顿采样与开关
 
 在 Web GUI 的地址后加上 `#smooth-chat-profile` 刷新页面，右下角会出现一个面板，显示最近 10 秒的帧间隔（p50/p95/p99/max）、超过 50ms/100ms 的帧数、长任务、reveal 重绘次数与耗时、以及每个变更订阅的回调耗时。输出一段回答，把面板内容发给我即可定位。
+
+要排除某个特性做对照，在地址后加 `#smooth-chat-off=chatFollow,chatReveal`（可填 `chatFollow` / `chatFold` / `chatReveal` / `chatRise` / `caret` / `rowSkip`）。面板第二行会写明当前生效的特性。
 
 ## 构建
 

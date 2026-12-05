@@ -273,6 +273,8 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat > .dsh-claude-effort-popover {
   left: auto;
   right: 0;
   bottom: calc(100% + 6px);
+  /* shortcut: a fixed 320px card, upgrade when a host shows level names long
+     enough to need the page width. */
   /* Upstream sizes this card in px and assumes the border box: 264px at the
      least, 320px at the most, less the page margin on a narrow page. A rem
      width follows the root font size, which the host does not promise, so the

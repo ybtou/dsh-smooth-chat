@@ -168,6 +168,9 @@ function rowsOf(groups: readonly ModelGroup[]) {
  * lead exists shows that lead and then every other provider with models —
  * dropping a provider from a menu the reader cannot re-add it to would lose
  * models outright.
+ *
+ * shortcut: no quick-provider list of the reader's own, upgrade when the panel
+ *   grows one (then `chosen` stops being every id).
  */
 function sectionsOf(groups: readonly ModelGroup[]) {
   const ordered = groups.filter(group => group.models.length > 0)

@@ -6,6 +6,9 @@
  * stands for in data-combine-word.
  *
  * Do not edit by hand: regenerate instead.
+ *
+ * shortcut: all 43 lockups are inlined (245 KB of the bundle), upgrade when the
+ *   bundle size matters more than a vendor nobody on this machine ever sees.
  */
 
 /** One drawing per vendor: the mark layers, then the word. */

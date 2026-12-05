@@ -1,5 +1,5 @@
 import { motionEaseAt } from '../../../shared/motion'
-import { GLIDE_EASE_TOKEN, GLIDE_LONGEST_MS, GLIDE_MAX_MS, GLIDE_MIN_MS, GLIDE_PACE_CEILING_PX_PER_MS } from './params'
+import { GLIDE_EASE_TOKEN, GLIDE_LONGEST_MS } from './params'
 
 /** One slide in flight: the column's animation, the counter-slides on stuck chrome, and what it started from. */
 export interface SlideRun {
@@ -34,18 +34,20 @@ export function slideCarried(run: SlideRun, now: number): number {
 }
 
 /**
- * How long this slide may run (D95). An eye reads a slide's speed, not its
- * duration, and the speed that reads as stillness is the speed the answer
- * arrives at: text trickles in a few pixels a write, a table lands a row at a
- * time. A fixed pace therefore races the trickle — motion in bursts, each one
- * a step — and bursts through the row, thirty pixels in a frame at 172px. The
- * pace is read from the writes themselves, distance over the time since the
- * previous one, so the column keeps up with the answer instead of outrunning
- * it, within the bounds that keep a piece too small to time from reading as a
- * cut and a burst from keeping the tail off its place.
+ * How long this slide may run (D95): the gap the last two pieces kept.
+ *
+ * A slide still moving when the next piece lands starts its restart from a
+ * distance it had not paid back yet, and `startSlide` clamps that distance — so
+ * the excess is paid in the frame the piece lands, backwards: the column is
+ * drawn below its place and slides up past where the write put it. Timed to the
+ * gap, the slide has paid back to nothing by the next piece, the restart carries
+ * no debt, and the column moves only as far as the answer grew.
+ *
+ * A floor was tried here (90ms) and is the whole of that judder: with pieces
+ * arriving every 16ms the slide is five times the gap, the debt never clears,
+ * and every piece pays a little of it backwards.
  */
-export function slideDuration(distance: number, grewEvery: number): number {
-  const byGap = grewEvery === 0 ? GLIDE_LONGEST_MS : grewEvery
-  const byPace = Math.abs(distance) / GLIDE_PACE_CEILING_PX_PER_MS
-  return Math.max(GLIDE_MIN_MS, Math.min(GLIDE_MAX_MS, Math.max(byGap, byPace)))
+export function slideDuration(grewEvery: number): number {
+  if (grewEvery === 0) return GLIDE_LONGEST_MS
+  return Math.min(GLIDE_LONGEST_MS, Math.max(grewEvery, 1))
 }

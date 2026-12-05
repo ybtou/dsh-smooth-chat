@@ -15,12 +15,7 @@ export const GLIDE_EASE_TOKEN = '--dsh-claude-ease-roll'
 export const GLIDE_LONGEST_MS = motionMs('--dsh-claude-duration-slide')
 /** How much of a new arrival gap the smoothing takes: a faster arrival bounds the slide at once. */
 export const GLIDE_GAP_SHARE = 0.4
-/** The shortest slide: less than a few frames reads as the write itself. */
-export const GLIDE_MIN_MS = 90
-/** The longest: a slide still running when the next piece lands carries its distance into the next. */
-export const GLIDE_MAX_MS = 320
-/** The fastest the column travels, in pixels a millisecond: past this one frame jumps the eye. */
-export const GLIDE_PACE_CEILING_PX_PER_MS = 0.5
+
 /**
  * The most the column is ever drawn below its place.
  *

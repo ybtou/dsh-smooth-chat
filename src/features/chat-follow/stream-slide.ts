@@ -182,7 +182,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) counters.push(pinned)
     for (const header of stuckThinkHeaders(flow, scroller, openThinkRows.all())) counters.push(header)
-    slide.start(flow, counters, from, slideDuration(from, grewEvery))
+    slide.start(flow, counters, from, slideDuration(grewEvery))
   }
 
   /**

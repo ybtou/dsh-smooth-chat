@@ -2,6 +2,54 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.13 — 2026-12-05
+
+### 找到「不平滑滚动」的算式根因：滑动的时长比批间隔长，欠的距离被反向偿还
+
+不再向用户要数字，读代码 + 算数。
+
+`startSlide` 的不变量是：**放回去的距离必须等于宿主推上去的距离**。
+
+```ts
+const from = Math.max(-GLIDE_MAX_CARRY_PX, Math.min(GLIDE_MAX_CARRY_PX, slide.carried() + wrote))
+```
+
+宿主把内容推上去 `wrote`，滑动把它放回来 `from`，再滑到 0。两者相等时，这一帧的净位移是 0，之后平滑上移。**`carried` 不为 0 时，`carried + wrote` 会被 32px 的上限削掉，差额就在写入的那一帧反向支付**：列被画在它该在的位置**下面**，然后向上滑过头。
+
+`carried` 能不能在下一批到达前还完，取决于 `slideDuration`。旧的实现：
+
+```ts
+slideDuration(24, 16) → byPace = 24/0.5 = 48 → max(16,48) = 48 → max(90, 48) = 90ms
+```
+
+**下一批 16ms 后就到，滑动要 90ms。** 16ms 时 `carried ≈ 22.5`，下一批 `from = min(32, 22.5+24) = 32`，而宿主只推了 24 → 净位移 **−8px（向下）**，然后向上滑 32px。每一批都这样，就是持续的抖动。
+
+三处偏离上游，方向一致地制造这个后果：`GLIDE_MIN_MS = 90` 的地板、`byPace` 项、`GLIDE_MAX_MS` 的截断。上游是 `min(longest, max(gap, 1))`——16ms 的间隔给 16ms 的滑动，下一批到达时欠的距离是 0。
+
+改回上游公式，删掉三个随之无用的常量（`GLIDE_MIN_MS` / `GLIDE_MAX_MS` / `GLIDE_PACE_CEILING_PX_PER_MS`）。
+
+### 这次是证明，不是猜
+
+`test/chat-follow-timing.test.ts`（6 例）把不变量钉住，其中一条**复现旧抖动**：
+
+```ts
+// 90ms 的滑动，16ms 的间隔
+const { carried, started, backwards } = onNextPiece(24, 90, 16, 24)
+assert.ok(carried > 20)                          // 大部分距离还没还
+assert.equal(started, GLIDE_MAX_CARRY_PX)        // 被 32px 上限削顶
+assert.ok(backwards < -7 && backwards > -9)      // 24px 的写入，反向 -8px
+```
+
+另外五条：每个间隔下时长都等于间隔、还完后的下一批净位移为 0、首个批用最长值、超长间隔被截断、亚毫秒间隔不除零。`npm test` 29 → **35 例**。
+
+### 夹具的旁证
+
+`distances` 从「几乎全是 32px 上限」变成 **24.5px ≈ 实际写入量**——`from` 不再被削顶。绘制位移的 p95 仍是 24.61px，因为夹具里滑动**一次都没画出来**（同一帧被 cancel），这一点 0.4.7 已经查清，这里只作旁证不作证据。
+
+### 规模与验证
+
+lib/client.js 622738 bytes；typecheck 通过；npm test **35/35**；npm run test:dom 77/77；零引用导出 0；死 CSS 类 0。
+
 ## 0.4.12 — 2026-12-05
 
 ### 淡入已证明无问题；把「不平滑滚动」的怀疑对象也变成数字

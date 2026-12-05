@@ -5,7 +5,7 @@ import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-sm
 import { motionReduced } from '../../core/motion'
 import { createSlideAnimation } from './slide/animation'
 import { createHoldMark } from './slide/hold'
-import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_MS, GLIDE_SETTLE_SLIDE_MS, GLIDE_WIDE_CARRY_PX, GLIDE_WIDE_SLIDE_MS } from './slide/params'
+import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_MS } from './slide/params'
 import { stuckThinkHeaders } from './slide/stuck'
 import { slideDuration } from './slide/timing'
 
@@ -147,8 +147,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * offset, so it gets the same slide reversed, started in the same frame: the
    * two cancel and it stands.
    */
-  const startSlide = (flow: HTMLElement, scroller: Element | null, wrote: number, carry = GLIDE_MAX_CARRY_PX, duration = 0) => {
-    const from = Math.max(-carry, Math.min(carry, slide.carried() + wrote))
+  const startSlide = (flow: HTMLElement, scroller: Element | null, wrote: number) => {
+    // The carried distance is the blank band above the column's first row (params.ts).
+    const from = Math.max(-GLIDE_MAX_CARRY_PX, Math.min(GLIDE_MAX_CARRY_PX, slide.carried() + wrote))
     // Nothing left to pay back: the write stands as the host made it.
     if (Math.abs(from) <= 0.5) {
       slide.stop()
@@ -158,7 +159,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) counters.push(pinned)
     for (const header of stuckThinkHeaders(flow, scroller, thinkRows.all())) counters.push(header)
-    slide.start(flow, counters, from, duration > 0 ? duration : slideDuration(from, grewEvery))
+    slide.start(flow, counters, from, slideDuration(from, grewEvery))
   }
 
   /**
@@ -273,29 +274,12 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     if (readerMoved) return
     if (moved === 0) return
     if (baseline) return
-    // A write wider than any slide carries is a reposition, not a growth: it
-    // stands, and the slide it interrupts is dropped with it.
-    // The one wide write that is the answer's own is the host settling it: the
-    // block that collapses as the stream ends lands hundreds of pixels at once,
-    // and standing it would show that collapse as a step. It is slid on its own
-    // longer stretch; every other wide write is a mount and stands.
+    // A write wider than any slide answers is a reposition or an expansion, not
+    // a piece of the answer: it stands, and the slide it interrupts is dropped
+    // with it. Sliding it would draw the column hundreds of pixels below its
+    // place, and the gap that opens above the first row is exactly that.
     if (Math.abs(moved) > GLIDE_MAX_WRITE_PX) {
-      if (!slideWanted(flow, moved)) {
-        slide.stop()
-        return
-      }
-      // An answer filling its first screens is laid down in bursts the host
-      // mounts whole, and the write after each is hundreds of pixels: that is
-      // the answer growing, not a mount, and it is slid on the wide stretch.
-      if (moved > 0 && streaming()) {
-        startSlide(flow, scroller, moved, GLIDE_WIDE_CARRY_PX, GLIDE_WIDE_SLIDE_MS)
-        return
-      }
-      if (!settling()) {
-        slide.stop()
-        return
-      }
-      startSlide(flow, scroller, moved, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_SLIDE_MS)
+      slide.stop()
       return
     }
     // The gap between arrivals is the pulse a slide is timed to: a slide that

@@ -56,15 +56,24 @@ export function createSlideAnimation(): SlideAnimation {
     const counterFrames = [{ transform: `translateY(${-from}px)` }, { transform: 'translateY(0px)' }]
     const made = counters.map((element) => element.animate(counterFrames, timing))
     const running: SlideRun = { column: columnSlide, counters: made, from, duration, madeAt: performance.now() }
-    columnSlide.onfinish = () => {
+    // The inline offset is what this slide leaves behind if nothing takes it
+    // off again, and an offset that outlives its animation is a column drawn
+    // below its place for good. `finish` is the ordinary end; `cancel` is
+    // every other one — the element replaced under the animation, the page
+    // torn down, a newer slide taking over.
+    const settle = () => {
       if (glide !== running) return
       glide = null
       clearInlineOffset()
+    }
+    columnSlide.onfinish = () => {
+      settle()
       // A finished animation keeps its last keyframe while it is only filled:
       // that fill outranks an inline transform, so the next slide's first frame
       // would paint the host's write instead of its own offset.
       columnSlide.cancel()
     }
+    columnSlide.oncancel = settle
     glide = running
   }
 

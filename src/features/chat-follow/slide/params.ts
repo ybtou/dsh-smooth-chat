@@ -21,36 +21,29 @@ export const GLIDE_MIN_MS = 90
 export const GLIDE_MAX_MS = 320
 /** The fastest the column travels, in pixels a millisecond: past this one frame jumps the eye. */
 export const GLIDE_PACE_CEILING_PX_PER_MS = 0.5
-/** The most the column is ever drawn below its place; the rest of a wider burst lands with the host's own write. */
-export const GLIDE_MAX_CARRY_PX = 320
 /**
- * The widest position write a slide answers. A wider write belongs to a mount,
- * not to the answer: opening a session lays a whole transcript out at once and
- * writes the end in one step, a panel opening rewraps it, a restored position
- * lands in one step. Sliding such a write drags the column hundreds of pixels
- * for a growth that never happened, and the clamp then turns a three-thousand
- * pixel restore into a 320px lurch that has to be paid back on screen.
+ * The most the column is ever drawn below its place.
+ *
+ * The carried distance is the blank band: the slide draws the column lower than
+ * the place the host's write left it by exactly what it still owes, and the
+ * stretch that opens above the column's first row is that many pixels of
+ * nothing — the reader's own message pushed down the screen behind a gap. A
+ * piece of an answer is a few pixels, a table row about thirty, and one piece's
+ * worth of debt is all the smoothing can hide; anything longer is a visible
+ * gap, so it lands with the host's own write instead.
  */
-export const GLIDE_MAX_WRITE_PX = GLIDE_MAX_CARRY_PX
+export const GLIDE_MAX_CARRY_PX = 32
 /**
- * The most a wide arrival may carry, and how long it runs. An answer's first
- * screens fill in bursts the host lays down whole: the write that follows one
- * of them is hundreds of pixels, wider than any ordinary slide answers, and
- * standing it is the step the reader sees as the page jumping down the answer.
+ * The widest position write a slide answers. A wider write belongs to a mount
+ * or an expansion, not to a piece of the answer: opening a session lays a whole
+ * transcript out at once, an expanded body lands its height in one step, a
+ * restored position lands in one step. Such a write stands, and the slide it
+ * interrupts is dropped with it.
  */
-export const GLIDE_WIDE_CARRY_PX = 1200
-export const GLIDE_WIDE_SLIDE_MS = 560
+export const GLIDE_MAX_WRITE_PX = 320
 /**
  * How long a write still counts as the answer's own after its streaming mark
  * goes. The host settles a finished table two seconds past the last burst with
  * one shrink; a slide that stood down at the mark dropped that write to a jump.
  */
 export const GLIDE_SETTLE_MS = 2500
-/**
- * The most a settle slide carries. The general ceiling keeps a mount's
- * thousands of pixels from being dragged on screen; a finished answer's own
- * collapse is hundreds, and it belongs to the reading the slide was made for.
- */
-export const GLIDE_SETTLE_CARRY_PX = 640
-/** How long a settle slide runs: enough for a collapse of hundreds of pixels to read as motion rather than a step. */
-export const GLIDE_SETTLE_SLIDE_MS = 600

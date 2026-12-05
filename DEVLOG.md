@@ -2,6 +2,35 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.1.3 — 2026-12-05
+
+### 展开时整列被下拉，顶部留出大片空白
+
+真机截图：展开后读者自己的消息被推到屏幕下方，顶部与消息之间是几百像素的空白。
+
+成因是 slide 承载的偏移量。slide 的做法是「宿主钉底写入把内容上推 `wrote`，同一帧把列 `translateY(+from)` 放回原位再滑回去」，而 `from = carried + wrote`——`carried` 是上一次滑行**还没还完**的距离。列因此被画在比原位低 `carried` 像素的地方，列的第一行上方就露出 `carried` 高的空白带。上限原来是 320px，而宽写入路径（`GLIDE_WIDE_CARRY_PX = 1200`、settle 640）更宽：展开一个几百像素的 body，宿主一帧写几百像素的滚动，列就被下拉几百像素，空白带就是这么大。
+
+改动（`slide/params.ts`、`stream-slide.ts`、`slide/animation.ts`）：
+
+- `GLIDE_MAX_CARRY_PX` 320 → **32**。一段回答的一个片段只有几个像素、一行表格约三十像素，一段之内的欠账是平滑能藏的上限；再长就是看得见的空白，随宿主的写入落地。
+- 删掉宽写入与 settle 的两条专用路径（`GLIDE_WIDE_CARRY_PX`、`GLIDE_WIDE_SLIDE_MS`、`GLIDE_SETTLE_CARRY_PX`、`GLIDE_SETTLE_SLIDE_MS`）。宽于 `GLIDE_MAX_WRITE_PX` 的写入是挂载或展开，不是回答的片段：**直接站立**，并丢掉它打断的滑行。`GLIDE_SETTLE_MS`（流结束后 2500ms 内仍算回答自己的写入）保留，走同一个 32px 上限。
+- `columnSlide.oncancel` 也清 inline 偏移。原来只有 `onfinish` 会清；动画被别处取消（元素被换掉、页面卸载）时 `onfinish` 不触发，inline `transform` 会永久留下——那是同一种症状的另一种来路。
+
+### 量过
+
+- 夹具（短转录，列顶留在视口内；表格每 60ms 一行、正文每 20ms 两字符）：`maxTranslateY` 旧上限 60px（2 帧超过 40）→ 新上限 32px（0 帧）。
+- 一帧插入 376px 的块（等同展开）：`maxTranslateY` 32px，0 帧超过 40。旧代码这条走宽写入路径，上限 1200px。
+
+### 量过但没改
+
+- **列上的 `transform` 会让它成为 `position: fixed` 后代的包含块**。宿主自己用 `column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? column` 取行，说明列里除行之外还有别的子节点；固定定位的面板若在列内，滑行期间会被一起拖走。截图里那个 Git 面板的位置很可能本来如此（面板浮在右侧，空白带正好在它后面），没有证据说它被拖动了，所以没有改。若真机上看到面板在滑行时跳动，正确做法是把 transform 打在 `[data-slot="conversation.chat.flow"]` 上而不是列上。
+- 32px 的空白带仍然存在，只是不再是几百像素。要彻底没有，只能让 `carried = 0`，代价是片段到达快于滑行时长时每批丢一段剩余距离——那正是 slide 要消除的顿挫。
+
+### 规模与验证
+
+- `lib/client.js` 195838 bytes；typecheck 通过；零引用导出 0；`npm test` 6/6；`npm run test:dom` 18/18。
+- 真机确认待用户反馈：展开后顶部是否还有空白。
+
 ## 0.1.2 — 2026--12-05
 
 ### 流式输出时的停顿：代码审计后的三处改动

@@ -71,8 +71,10 @@ export interface ModelEntry {
 
 /** One provider group of the catalog. */
 export interface ModelGroup {
-  provider: string
-  label?: string
+  /** The provider id. This — not a display name — is what a selection sends. */
+  id: string
+  /** The provider display word; the id stands in when the host names none. */
+  name?: string
   models: ModelEntry[]
 }
 

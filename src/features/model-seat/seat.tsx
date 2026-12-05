@@ -87,7 +87,11 @@ const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [
 function rowsOf(groups: readonly ModelGroup[]) {
   const rows: { provider: string, group: string, model: ModelEntry }[] = []
   for (const group of groups) {
-    for (const model of group.models) rows.push({ provider: group.provider, group: group.label ?? group.provider, model })
+    // The id is the provider a selection names; the name is only what the
+    // reader sees. Sending the display word makes the host reject the
+    // selection with "wire field request failed boundary validation".
+    const label = group.name ?? group.id
+    for (const model of group.models) rows.push({ provider: group.id, group: label, model })
   }
   return rows
 }

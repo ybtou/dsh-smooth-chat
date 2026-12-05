@@ -2,6 +2,34 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.3 — 2026-12-05
+
+### 切换不了模型的真正原因：分组里的 provider 是 id，不是 provider
+
+宿主返回的错误是 gateway/input-invalid: session/selectModel: wire field "request" failed boundary validation。读宿主的会话控制器，selectModel 要的是 { sessionId, provider, model, reasoningEffort? }；再读它自己的模型选择器，selection 是这么拼的：
+
+    selection: { provider: group.id, model: model.id, ... }
+
+**分组上的字段是 id，不是 provider。** 我的契约写成了 { provider, label, models }，于是每一行的 provider 都是 undefined，宿主拿到一个缺字段的 request，边界校验直接拒。
+
+### 更值得记的一条：夹具照着我自己的错误契约写，所以测不出这个错
+
+我当初写的夹具是 { provider: 'acme', label: 'Acme', models: [...] } —— 和实现完全一致。而断言写的是 selected[0].provider === 'acme'，夹具的 group.provider 就是 'acme'：两边一起错、一起绿。
+
+这类错误的共同形状是：**夹具描述的是我以为的契约，不是宿主的真契约。** 现在夹具改成宿主真实的 { id, name, models }，那条断言随之变成真回归测试 —— 实现若再回去读 group.provider，selected[0].provider 会是 undefined，用例立刻挂。
+
+顺带把 current 的比较也统一到 id：宿主的 current.provider 与 group.id 是同一个命名空间。
+
+### 规模与验证
+
+lib/client.js 量级不变；typecheck 通过；npm test 14/14；npm run test:dom **56/56**（夹具已换成宿主真实分组形状，选择类用例现在真的能抓到 provider 缺失）；零引用导出 0。
+
+### 量过但没做
+
+- 宿主的 orderModelProviders 排序没有移植：它按 provider 顺序与账户名重排分组，本插件按宿主给的顺序列出。要一致需连 provider.account 那条本地化一起搬。
+- 点阵的帧仍只能真机验证（headless 页面报 visibilityState hidden）。
+
+
 ## 0.3.2 — 2026-12-05
 
 ### 三个真机问题，三个不同的根因

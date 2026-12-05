@@ -2,6 +2,44 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.9 — 2026-12-05
+
+### 子工具行的进出场淡入淡出「似乎没生效」：排查结论与诊断通道
+
+用户报告子工具行卸载的退场与加载的进场都没生效。排查了六条可能的路径，**没有找到逻辑错误**：
+
+| 检查项 | 结论 |
+| --- | --- |
+| 特性是否被安装 | 是。chatRise 挂在 reveal 开关下，默认开；profile 里没有 dsh-claude-style / dsh-chat-ux，ownedByPeer 不会让出它 |
+| 契约属性是否存在于宿主 | 全部存在：data-subcalls 与 data-chat-call-id 在 dsh-client-ui-tool，data-step-process* / data-chat-flow-kind / data-disclosure-row 在 dsh-client-ui-chat |
+| 行的层级假设 | 成立。GroupMembers 只是 members.map(...)，不包一层，[data-step-process-content] > [data-chat-flow-kind] 是直接子 |
+| 子调用判定 | 成立。ToolCallBranch 渲染的正是带 data-chat-call-id 的 ToolCall，嵌套在 [data-subcalls] 里 |
+| 退场的前提 | 成立。宿主在 subCalls.length === 0 时卸载整块 [data-subcalls]，移除记录的 target 仍在文档里 |
+| 夹具 | 8 例全过，DOM 形状与宿主一致 |
+
+排查中我一度以为 PROCESS_ROW_SELECTOR 写错了属性（宿主自己的选择器用 data-chat-anchor-key），核实后**撤回**：flow 行同时带 anchor-key 与 flow-kind，两者等价。
+
+**所以问题不在逻辑，而在真机上这些路径是否被走到** —— 而这在夹具里看不见：夹具是「我以为的契约」，真机是宿主的真实行为。这正是前几轮反复踩到的同一类盲区。
+
+### 加了诊断通道
+
+chat-rise 现在把看到的东西记在 globalThis.__dshSmoothChatRise：batches / arrived / subArrived / departed / faded / exited 六个计数，加一个 skipped 表（哪条守卫挡掉了多少次，例如「超过 4 行上限」「在本次挂载的分组里」）。
+
+一个淡入没跑，在页面上是看不出来的 —— 行只是「出现了」。有了这张表，一行 console.log(__dshSmoothChatRise) 就能区分三种情况：
+
+- arrived / subArrived / departed 都是 0 → 观察器没听到，契约假设错了；
+- 计数在涨但 faded / exited 不涨 → 守卫挡掉了，skipped 说是哪一条；
+- 都涨但肉眼看不出 → 动画跑了但被别的东西盖住（content-visibility、宿主的 motion、或时长太短）。
+
+### 规模与验证
+
+typecheck 通过；npm test 14/14；npm run test:dom 70/70；零引用导出 0；lib/client.js 量级不变（十几个计数赋值）。
+
+### 量过但没改
+
+- 没有改任何判定逻辑：诊断先行，拿到真机数字再决定动哪里。
+- 三条上限（4 行 / 12 子行 / 4 退场行）是上游的取舍：一次批量超过就不淡入。**如果 skipped 里出现「超过上限」，那不是 bug 而是设计** —— 那时再决定放宽哪一条。
+
 ## 0.3.8 — 2026-12-05
 
 ### 关掉「重绘模型选择器」后真的回到宿主，而且开关不会把自己关进死角

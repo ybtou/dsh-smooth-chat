@@ -56,6 +56,23 @@ const EXIT_ROWS_LIMIT = 4
  */
 export function install(): () => void {
   return keepMotionEngine(null, () => {
+    /**
+     * What this engine saw, for the debug panel (#smooth-chat-profile) and for
+     * a console read: a fade that never runs is otherwise invisible — the row
+     * simply appears. Each key counts one event; `skipped` says which guard
+     * turned an arrival or a departure away.
+     */
+    const tally = {
+      batches: 0,
+      arrived: 0,
+      subArrived: 0,
+      departed: 0,
+      faded: 0,
+      exited: 0,
+      skipped: {} as Record<string, number>,
+    }
+    ;(globalThis as { __dshSmoothChatRise?: typeof tally }).__dshSmoothChatRise = tally
+    const skip = (why: string) => { tally.skipped[why] = (tally.skipped[why] ?? 0) + 1 }
     /** Blocks already faded: a host that re-renders one in place must not fade it again. */
     const faded = new WeakSet<Element>()
     /** Rows this module put back to leave; a re-insertion must not be read as an arrival. */
@@ -64,6 +81,7 @@ export function install(): () => void {
     const fade = (node: HTMLElement) => {
       if (faded.has(node)) return
       faded.add(node)
+      tally.faded += 1
       node.animate(fadeInKeyframes(), { duration: FADE_DURATION_MS, easing: 'linear', fill: 'none' })
     }
 
@@ -136,6 +154,7 @@ export function install(): () => void {
     }
 
     const onRecords = (records: MutationRecord[]) => {
+      tally.batches += 1
       const mounted = new Set<Element>()
       const arrived: HTMLElement[] = []
       const subArrived: HTMLElement[] = []
@@ -182,27 +201,33 @@ export function install(): () => void {
           }
         }
       }
+      tally.arrived += arrived.length
+      tally.subArrived += subArrived.length
+      tally.departed += departed.length
+      if (arrived.length > FADE_ROWS_LIMIT) skip('arrived over the limit')
+      if (subArrived.length > SUBTOOL_FADE_LIMIT) skip('sub-rows over the limit')
+      if (departed.length > EXIT_ROWS_LIMIT) skip('departed over the limit')
       if (arrived.length > 0 && arrived.length <= FADE_ROWS_LIMIT) {
         for (const node of arrived) {
           const group = node.closest(PROCESS_GROUP_SELECTOR)
-          if (group !== null && mounted.has(group)) continue
+          if (group !== null && mounted.has(group)) { skip('arrival in a group mounted this batch'); continue }
           // A container faded as a callBlock would also wrap subtool rows; let
           // the children fade on their own instead of stacking two opacities.
-          if (subArrived.length > 0 && subArrived.some(row => node.contains(row))) continue
+          if (subArrived.length > 0 && subArrived.some(row => node.contains(row))) { skip('arrival wraps sub-rows'); continue }
           fade(node)
         }
       }
       if (subArrived.length > 0 && subArrived.length <= SUBTOOL_FADE_LIMIT) {
         for (const node of subArrived) {
           const group = node.closest(PROCESS_GROUP_SELECTOR)
-          if (group !== null && mounted.has(group)) continue
+          if (group !== null && mounted.has(group)) { skip('sub-row in a group mounted this batch'); continue }
           fade(node)
         }
       }
       // A teardown (a session switch, a card closed whole) takes more rows than
       // one fade is worth: nothing is put back then.
       if (departed.length > 0 && departed.length <= EXIT_ROWS_LIMIT) {
-        for (const { node, parent, before } of departed) exit(node, parent, before)
+        for (const { node, parent, before } of departed) { exit(node, parent, before); tally.exited += 1 }
       }
     }
 

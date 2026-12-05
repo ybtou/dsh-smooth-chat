@@ -143,9 +143,25 @@ const putBack = (list, node) => new Promise((resolve) => {
   await settle()
   const anyBack = children.some(child => child.isConnected)
   cases.push({
-    name: 'a teardown of many rows puts nothing back',
+    name: 'a call whose sub-rows all leave at once fades them',
+    ok: anyBack,
+    detail: `rows back ${children.filter(child => child.isConnected).length} of ${children.length}`,
+  })
+  for (const child of children) child.remove()
+  await settle()
+}
+
+// 5a. A teardown past the sub-row ceiling still puts nothing back: a session
+// switch takes more rows than one fade is worth.
+{
+  const { children } = callRow(14)
+  for (const child of children) child.remove()
+  await settle()
+  const anyBack = children.some(child => child.isConnected)
+  cases.push({
+    name: 'a teardown past the sub-row ceiling puts nothing back',
     ok: !anyBack,
-    detail: `rows back ${children.filter(child => child.isConnected).length}`,
+    detail: `rows back ${children.filter(child => child.isConnected).length} of ${children.length}`,
   })
 }
 

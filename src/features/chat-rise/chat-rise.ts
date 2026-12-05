@@ -41,6 +41,13 @@ const isSubCall = (node: Element, parent: Element | null) =>
 const EXIT_ATTR = 'data-dsh-claude-exit'
 /** The most rows one batch may take away and still count as departures; more is a teardown. */
 const EXIT_ROWS_LIMIT = 4
+/**
+ * Sub-call rows leave together when a call finishes, and one call tree can hold
+ * far more than four (the host lists up to twenty-four of them). They keep their
+ * own ceiling for the same reason arrivals do: the ordinary limit would read a
+ * finished call as a teardown and put nothing back.
+ */
+const SUBTOOL_EXIT_LIMIT = 12
 
 /**
  * A block the host adds to a process group that already stands fades in: the
@@ -112,11 +119,20 @@ export function install(): () => void {
      * @param parent - the element it was removed from, still in the document.
      * @param before - the node it stood before, or null for the end.
      */
-    const exit = (node: HTMLElement, parent: Element, before: Node | null) => {
+    /**
+     * Put a removed row back for the length of its fade.
+     *
+     * @returns whether the fade started. A guard that turns it away says why in
+     *   the tally: without that a departure the reader never sees a fade for
+     *   looks exactly like one that faded.
+     */
+    const exit = (node: HTMLElement, parent: Element, before: Node | null): boolean => {
+      if (exiting.has(node)) { skip('exit: already leaving'); return false }
+      if (!parent.isConnected) { skip('exit: the place it stood in is gone'); return false }
       // A roll in flight is closing the box this row stood in; a row put back
       // there would push the closing door open again.
-      if (exiting.has(node) || !parent.isConnected) return
-      if (parent.closest(`[${CHAT_ROLLING_ATTR}], [${EXIT_ATTR}]`) !== null) return
+      if (parent.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('exit: inside a box rolling shut'); return false }
+      if (parent.closest(`[${EXIT_ATTR}]`) !== null) { skip('exit: inside a row already leaving'); return false }
       exiting.add(node)
       faded.add(node)
       node.setAttribute(QUIET_ATTR, '')
@@ -127,7 +143,8 @@ export function install(): () => void {
       // there is nothing on screen to fade.
       if (!(height > 0)) {
         node.remove()
-        return
+        skip('exit: hidden where it stood')
+        return false
       }
       const style = getComputedStyle(node)
       node.style.overflow = 'hidden'
@@ -151,6 +168,7 @@ export function install(): () => void {
       const done = () => { node.remove() }
       leaving.onfinish = done
       leaving.oncancel = done
+      return true
     }
 
     const onRecords = (records: MutationRecord[]) => {
@@ -158,7 +176,7 @@ export function install(): () => void {
       const mounted = new Set<Element>()
       const arrived: HTMLElement[] = []
       const subArrived: HTMLElement[] = []
-      const departed: { node: HTMLElement, parent: Element, before: Node | null }[] = []
+      const departed: { node: HTMLElement, parent: Element, before: Node | null, sub: boolean }[] = []
       for (const record of records) {
         // A departure: the host unmounted a row that stood in the transcript.
         if (record.removedNodes.length > 0 && record.target instanceof Element && record.target.isConnected) {
@@ -167,11 +185,12 @@ export function install(): () => void {
           // so the row's own mark and the element it left are what tell it.
           for (const node of record.removedNodes) {
             if (!(node instanceof HTMLElement)) continue
+            const sub = isSubCall(node, parent)
             const isRow = node.matches(SUBCALLS_SELECTOR)
-              || isSubCall(node, parent)
+              || sub
               || (parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))
             if (!isRow) continue
-            departed.push({ node, parent, before: placeOf(record, parent) })
+            departed.push({ node, parent, before: placeOf(record, parent), sub })
           }
         }
         for (const node of record.addedNodes) {
@@ -206,7 +225,9 @@ export function install(): () => void {
       tally.departed += departed.length
       if (arrived.length > FADE_ROWS_LIMIT) skip('arrived over the limit')
       if (subArrived.length > SUBTOOL_FADE_LIMIT) skip('sub-rows over the limit')
-      if (departed.length > EXIT_ROWS_LIMIT) skip('departed over the limit')
+      const subDeparted = departed.filter(item => item.sub).length
+      if (departed.length - subDeparted > EXIT_ROWS_LIMIT) skip('departed over the limit')
+      if (subDeparted > SUBTOOL_EXIT_LIMIT) skip('sub-rows departed over the limit')
       if (arrived.length > 0 && arrived.length <= FADE_ROWS_LIMIT) {
         for (const node of arrived) {
           const group = node.closest(PROCESS_GROUP_SELECTOR)
@@ -226,8 +247,11 @@ export function install(): () => void {
       }
       // A teardown (a session switch, a card closed whole) takes more rows than
       // one fade is worth: nothing is put back then.
-      if (departed.length > 0 && departed.length <= EXIT_ROWS_LIMIT) {
-        for (const { node, parent, before } of departed) { exit(node, parent, before); tally.exited += 1 }
+      const isTeardown = departed.length - subDeparted > EXIT_ROWS_LIMIT || subDeparted > SUBTOOL_EXIT_LIMIT
+      if (departed.length > 0 && !isTeardown) {
+        for (const { node, parent, before } of departed) {
+          if (exit(node, parent, before)) tally.exited += 1
+        }
       }
     }
 

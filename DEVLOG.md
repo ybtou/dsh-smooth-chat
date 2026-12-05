@@ -2,6 +2,37 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.1 — 2026-12-05
+
+### 退场淡出没生效：子行成批离开被当成整页拆除
+
+进场生效、退场不生效，说明观察器与契约都对，问题只在退场的判定。对照宿主源码后定位到一处：
+
+**rc.5（装着的那版）里子调用行是逐个渲染的**：`children: call.phase !== 'preparing' && call.block.subCalls.length > 0 ? <div data-subcalls>{call.block.subCalls.map(child => <ToolCallBranch/>)}</div> : …`。一次调用结束，这批子行在同一个批次里一起走。
+
+而退场的上限是 **4 行**（`EXIT_ROWS_LIMIT`，本意是「一次走掉太多就是整页拆除，不放回去」）。一个调用树轻易超过 4 个子调用（alpha.3 的列表上限是 24），于是整批被判成拆除，**一条都没放回去淡出**。
+
+进场早就有自己的上限（`SUBTOOL_FADE_LIMIT = 12`，理由同样是「一个调用树可以超过 4 个」），退场却漏了。
+
+改动：
+
+- 新增 `SUBTOOL_EXIT_LIMIT = 12`，与进场对称。子行退场按它判定，其余行仍按 4；任一桶超限都算拆除（保持「整页拆除什么都不放回」的原意）。
+- `exit()` 改为返回是否真的开始淡出，四条提前返回各自记下原因：`already leaving` / `the place it stood in is gone` / `inside a box rolling shut` / `inside a row already leaving` / `hidden where it stood`。
+- `tally.exited` 只在真的开始淡出时 +1。**之前是在调用处无条件 +1**，所以诊断会把「没淡出」报成「淡出了」——这正是上一轮加诊断时没发现的盲区。
+
+### 一个我查错方向的地方
+
+我先怀疑「宿主卸载的是整块容器，而判定只认子行」。读宿主源码后撤回：`SUBCALLS_SELECTOR = '[data-subcalls]'` 本来就匹配容器本身，夹具里 `an unmounted sub-call list is put back as one block` 也一直在测它。真正的问题在上限，不在识别。
+
+### 规模与验证
+
+lib/client.js 617212 bytes；typecheck 通过；npm test 14/14；npm run test:dom **72/72** 连跑两次稳定（exit.html 的「整页拆除」用例拆成两条：6 个子行一起走要淡出、14 个超上限的不放回）；零引用导出 0。
+
+### 量过但没改
+
+- 退场还有两条守卫会挡住淡出，都是有意的：行站在一个**正在卷起**的盒子里（放回去会把正在关的门顶开）、以及它站的位置**已经隐藏**（没有东西可淡）。真机上如果仍然看不到淡出，读一次 `__dshSmoothChatRise`：`skipped` 会说出是哪一条。
+- 退场时长与进场同为 240ms 的流式淡变；上游没有退场路径可对照（`chat-rise` 里没有 removedNodes 的处理），这是本插件自己的设计。
+
 ## 0.4.0 — 2026-12-05
 
 ### 模型菜单的连续性：开合、关闭延迟、高度动画、折叠、悬停

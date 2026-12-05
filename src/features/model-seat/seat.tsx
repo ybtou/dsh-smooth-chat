@@ -8,6 +8,7 @@ import { levelOneSections } from './level-one'
 import { modelComparator } from './model-order'
 import { releaseTag } from './release-tag'
 import { releaseSwappingText, setSwappingText } from './swapping-text'
+import type { MotionSettings } from '../../core/switches'
 
 /**
  * The composer's model seat, drawn by this plugin.
@@ -44,48 +45,6 @@ export interface SettingsKit {
 }
 
 /** The switches the panel shows. Durations are the tokens'; these are the gates. */
-export interface MotionSettings {
-  /** New characters fade in as they stream. */
-  reveal: boolean
-  /** A message the reader sends flies from the composer to its row. */
-  sendFlight: boolean
-  /** Doors roll, and their bodies fade with the roll. */
-  fold: boolean
-  /** The stream slides the column instead of the host's own jump. */
-  follow: boolean
-  /** The answer's first line takes the reading position, and the follow is handed over there. */
-  answerAnchor: boolean
-  /** The composer's caret is drawn and glides. */
-  caret: boolean
-  /** Off-screen rows skip layout. */
-  rowSkip: boolean
-  /** A thinking row opens by itself while the model works. */
-  reasoningAutoOpen: boolean
-  /** This plugin draws the model seat; off hands it back to the host. */
-  modelPicker: boolean
-  /** The reasoning level sits beside the model, with its slider. */
-  effortSlider: boolean
-  /** The level wears the ladder's colour instead of the resting ink. */
-  effortAccent: boolean
-}
-
-export const DEFAULT_MOTION: MotionSettings = {
-  reveal: true,
-  sendFlight: true,
-  fold: true,
-  follow: true,
-  // Off, as the early project ships it (prefs.ts: answerAnchor default false).
-  // On, it jumps the reading position to the answer's first line at every
-  // growth, which is the opposite of a smooth scroll — a reader who wants it
-  // asks for it.
-  answerAnchor: false,
-  caret: true,
-  rowSkip: true,
-  reasoningAutoOpen: false,
-  modelPicker: true,
-  effortSlider: true,
-  effortAccent: true,
-}
 
 /** The switches in the order the panel lists them. */
 export const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [

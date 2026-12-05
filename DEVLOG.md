@@ -2,6 +2,28 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.24 — 2026-12-06
+
+### 第 1 步：把开关存储搬出 model-seat（纯搬迁，行为不变）
+
+`model-seat` 目录里有两样东西不是它的：**开关的定义与存储**。`install.ts` 靠它决定哪些特性运行，`chat-fold/reasoning-fold.ts` 靠它决定思考行要不要自动展开。一个特性的门控不是面板的财产。
+
+新建 `src/core/switches.ts`，装：
+
+- `MotionSettings`（11 个键，暂时含 seat 的三个）
+- `DEFAULT_MOTION`
+- `readMotion` / `writeMotion` / `subscribeMotion` / `motionSettingsKit`
+
+来源：前两者原在 `seat.tsx:47-81`，后四者原在 `model-seat/settings.ts`（已删）。
+
+消费者改指新位置：`core/install.ts`、`features/chat-fold/reasoning-fold.ts`、`features/model-seat/model-seat.ts`、`settings-tab.tsx`、`test/dom/seat-entry.ts`。
+
+seat 的三个键（`modelPicker` / `effortSlider` / `effortAccent`）**这一版保留**——第 2 步删掉整个 seat 时一起走，这样本提交是一次可单独 revert 的搬迁。
+
+### 规模与验证
+
+lib/client.js 623806 → **623792** bytes（-14，只搬文件）；typecheck 通过；npm test 51/51；npm run test:dom 82/82；零引用导出 0。
+
 ## 0.4.23 — 2026-12-06
 
 ### 第二步实测：alpha.4 列表跨过上限的形状

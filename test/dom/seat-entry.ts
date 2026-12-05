@@ -1,5 +1,5 @@
 export { install as installModelSeat } from '../../src/features/model-seat/model-seat.ts'
-export { readMotion, writeMotion, subscribeMotion } from '../../src/features/model-seat/settings.ts'
+export { readMotion, writeMotion, subscribeMotion } from '../../src/core/switches.ts'
 
 // The page renders the entry itself, so it needs the same React the bundle was
 // built against. esbuild bundles react into this IIFE for the test only; the

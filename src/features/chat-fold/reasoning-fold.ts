@@ -1,6 +1,6 @@
 import { subscribeMutations } from '@dsh-smooth-chat/engine/bus'
 import { EXPANDED_ATTRIBUTE, ROW_PHASE_ATTRIBUTE, RUNNING_STATE, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
-import { readMotion, subscribeMotion } from '../model-seat/settings'
+import { readMotion, subscribeMotion } from '../../core/switches'
 import { collectFoldRows, createFoldScheduler } from './fold-scheduler'
 import { thinkRowControl } from './reasoning-row'
 

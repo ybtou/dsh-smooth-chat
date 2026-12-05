@@ -3,7 +3,7 @@ import type { Ui } from '../../core/feature'
 import type { ModelDirectoriesService, ModelSelection, SessionsService, SlotHandle, SlotsService } from '../../contracts/slots'
 import { ModelSeat } from './seat'
 import type { SeatKit } from './seat'
-import { motionSettingsKit, readMotion, subscribeMotion } from './settings'
+import { motionSettingsKit, readMotion, subscribeMotion } from '../../core/switches'
 import { MotionSettingsTab } from './settings-tab'
 import { thirdPartyHoldsSeat } from './seat-ledger'
 

@@ -1,5 +1,6 @@
 import * as React from 'react'
-import type { MotionSettings, SettingsKit } from './seat'
+import type { SettingsKit } from './seat'
+import type { MotionSettings } from '../../core/switches'
 import { SEAT_ROWS, SWITCHES, depthOf, rowShown } from './seat'
 
 /**

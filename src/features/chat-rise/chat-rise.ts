@@ -145,29 +145,23 @@ export function install(): () => void {
       node.setAttribute(QUIET_ATTR, '')
       node.setAttribute(EXIT_ATTR, '')
       parent.insertBefore(node, before)
+      // The one read this fade takes: whether it stood somewhere with a box. A
+      // row in a place that is hidden now (a collapsed body, a closed card) has
+      // nothing on screen to fade.
       const height = node.getBoundingClientRect().height
-      // It stood in a place that is hidden now (a collapsed body, a closed card):
-      // there is nothing on screen to fade.
       if (!(height > 0)) {
         node.remove()
         skip('exit: hidden where it stood')
         return false
       }
-      const style = getComputedStyle(node)
-      node.style.overflow = 'hidden'
-      node.style.boxSizing = 'border-box'
+      // Opacity alone. The row's height was animated down beside it, and height
+      // is a layout property: every frame of the fade re-laid out the row and
+      // everything under it, so a batch of sub-rows leaving while the answer
+      // streamed cost a layout pass per row per frame. Opacity is composited, so
+      // the same fade costs nothing per frame, and the space the row held
+      // collapses in the one step that removes it.
       const leaving = node.animate(
-        [
-          {
-            opacity: 1,
-            height: `${height}px`,
-            marginTop: style.marginTop,
-            marginBottom: style.marginBottom,
-            paddingTop: style.paddingTop,
-            paddingBottom: style.paddingBottom,
-          },
-          { opacity: 0, height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
-        ],
+        [{ opacity: 1 }, { opacity: 0 }],
         { duration: FADE_DURATION_MS, easing: 'linear', fill: 'forwards' },
       )
       // Both ends take the row out: a cancelled animation leaves the element

@@ -2,6 +2,44 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.15 — 2026-12-05
+
+### 「总结偶发不流式」的根因：宿主闪一下 `data-streaming`，余下整段就被当成历史
+
+读代码找到的，不是猜。
+
+`reveal-diff.ts` 每次全量扫描时，凡是**不在当前 `[data-streaming]` 集合里**的容器，都会立即被 `state.textSnapshots.delete(gone)`。注释写的理由是内存：快照持有文本节点的引用与它们的字符串。
+
+问题在于「不在集合里」并不等于「流结束」：宿主在**分块之间、重渲染时、以及换掉画答案的那个盒子时**都会短暂摘掉 `data-streaming`。摘掉的那一帧，快照被删；标记回来后，
+
+```ts
+if (previous === undefined && (state.historyContainers.has(container) || length > CHAT_REVEAL_FIRST_SIGHT_LIMIT)) continue
+```
+
+`previous` 已经是 `undefined`，而 `CHAT_REVEAL_FIRST_SIGHT_LIMIT = 200` —— 一段总结早就超过 200 字符，于是被当成「历史」跳过，**余下整段都不再淡入**。
+
+这解释了三个现象：为什么是「偶发」（取决于宿主何时闪那一下）、为什么只在「总结输出」明显（短的答案没到 200 字符，闪了也照样淡）、以及为什么七个跳过计数全 0（这条路径在 `firstSight` 之前就被 `liveContainers` 的清理吃掉了，没有计数）。
+
+### 改法：闪一下不算消失
+
+加一个 `blips: Map<Element, number>` 与 `CHAT_REVEAL_SNAPSHOT_GRACE_MS = 1000`：容器离开流式集合时先记下时刻，**一秒钟内回来就什么都不丢**（快照与已淡入的片段都留着）；超过一秒或元素已经断开，才按原来的方式清理。
+
+一秒远长于任何一次重渲染，又远短于读者等待下一个答案的时间，所以内存行为没有实质变化：真正结束的答案一秒后照样被释放。
+
+### 验证
+
+`test/dom/overload.html` 新增一例：容器写满 300 字符（超过首见上限）、扫描、摘掉标记、再扫描、放回标记并追加一个字符 —— 必须仍然淡入。
+
+**已验证这条用例真能抓住它**：把宽限关掉（`if (false) continue`，等价于立即删快照），用例变红 `painted []`；恢复后通过。
+
+### 规模与验证
+
+lib/client.js 623156 bytes；typecheck 通过；npm test 48/48；npm run test:dom **78/78** 连跑两次稳定；零引用导出 0；死 CSS 类 0。
+
+### 量过但没改
+
+- `rememberReaderFold` 在任何一次 click 上都会把 `target` 子树里的所有流式容器静默 400ms（`CHAT_REVEAL_FOLD_QUIET_MS`）。点一下消息操作按钮或代码块复制键，就够触发。这是第二个「偶发不淡入」的候选，但它有 `isChatFoldToggle()` 与 `click` 限定，且没在真机上确认过，**不动**。要查它的话，`foldQuiet` 需要一个计数——下一轮再说。
+
 ## 0.4.14 — 2026-12-05
 
 ### 按 §2 / §4 做了一次结构审计

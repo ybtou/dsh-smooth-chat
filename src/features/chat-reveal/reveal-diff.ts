@@ -8,6 +8,7 @@ import {
   CHAT_REVEAL_FIRST_SIGHT_LIMIT,
   CHAT_REVEAL_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
+  CHAT_REVEAL_SNAPSHOT_GRACE_MS,
 } from './reveal-params'
 import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
 import { revealStagger } from './reveal-stagger'
@@ -51,10 +52,26 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // segments: a snapshot holds the message's text nodes (and the text they
       // carried when it was read), so a finished answer would otherwise stay
       // reachable through this engine for the rest of the session.
+      //
+      // A container that lost its mark a moment ago is not gone. The host drops
+      // `data-streaming` between chunks, on a re-render, and while it swaps the
+      // box the answer is drawn in; throwing the snapshot away there made the
+      // batch after the mark returned look like the first sight of history, and
+      // past CHAT_REVEAL_FIRST_SIGHT_LIMIT characters the rest of the answer
+      // arrived with no fade at all. The grace keeps a blip from costing that.
       const live = new Set(containers)
       const vanished = new Set<Element>()
       for (const gone of state.liveContainers) {
         if (live.has(gone)) continue
+        if (!state.blips.has(gone)) state.blips.set(gone, now)
+      }
+      for (const [gone, since] of state.blips) {
+        if (live.has(gone)) {
+          state.blips.delete(gone)
+          continue
+        }
+        if (gone.isConnected && now - since < CHAT_REVEAL_SNAPSHOT_GRACE_MS) continue
+        state.blips.delete(gone)
         state.textSnapshots.delete(gone)
         vanished.add(gone)
       }

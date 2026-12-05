@@ -13,6 +13,18 @@ export const CHAT_REVEAL_ACTIVE_LIMIT = 2048
 /** How many characters a container that just appeared may hold and still count as "the start of an answer". */
 export const CHAT_REVEAL_FIRST_SIGHT_LIMIT = 200
 /**
+ * How long a streaming container keeps its snapshot after its mark goes.
+ *
+ * The host drops `data-streaming` between chunks, on a re-render, or while it
+ * swaps the box the answer is drawn in. Treating that as the end of the stream
+ * threw the snapshot away, and the batch after the mark came back found no
+ * snapshot — past CHAT_REVEAL_FIRST_SIGHT_LIMIT characters it is then read as
+ * history and never fades again, so the rest of a long answer arrived solid.
+ * A blip is not an ending; a second is far longer than any re-render and far
+ * shorter than a reader would wait for the next answer.
+ */
+export const CHAT_REVEAL_SNAPSHOT_GRACE_MS = 1000
+/**
  * A gap between frames longer than this means no frame was drawn in between (a
  * held-up main thread). It is a stall, not a slow page: a host that renders a
  * markdown batch in 50 ms is working, and the fade has to keep its own clock
@@ -86,6 +98,7 @@ export function createRevealState(): RevealState {
     textSnapshots: new WeakMap<Element, RevealSnapshot>(),
     foldQuietUntil: new WeakMap<Element, number>(),
     liveContainers: [],
+    blips: new Map<Element, number>(),
     cursor: 0,
     lastFrameAt: 0,
     slowFrames: 0,
@@ -110,6 +123,13 @@ export interface RevealState {
   foldQuietUntil: WeakMap<Element, number>
   /** The streaming containers on the page at the last full scan; segments and snapshots of the ones gone are dropped. */
   liveContainers: Element[]
+  /**
+   * Containers that lost their mark and when: kept until
+   * CHAT_REVEAL_SNAPSHOT_GRACE_MS passes, because a blip must not cost the
+   * rest of the answer its fade. Only this map is pruned, so it is a strong
+   * reference and is emptied on every path that drops a container.
+   */
+  blips: Map<Element, number>
   /** The moment the next character may start fading: every batch is scheduled on this one clock, across containers too, so a character is never brighter than one that arrived before it. */
   cursor: number
   /** The last paint frame's timestamp; 0 before the first. */

@@ -2,6 +2,58 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.28 — 2026-12-06
+
+### 思考行与工具调用在 alpha.4 上不淡：整组挂载的判定吞掉了活回合的第一批成员
+
+用户报「思考与工具调用的淡入在 alpha.4 失效」。**写夹具复现成功，不是猜的。**
+
+### 根因
+
+`alpha.4` 的 `ChatGroupSeat` 与 `ChatNodeSeat` 把**过程组和它的首批成员放在同一次提交里**挂载：
+
+```
+div.flowItem[data-chat-flow-kind=turn-process]        ChatNodeSeat
+  div[data-step-process][data-chat-group-key]         ChatGroupSeat
+    div[data-step-process-body]
+      div[data-step-process-content][data-chat-flow]
+        div.flowItem[data-chat-flow-kind=reasoning]   ← 与组同批到达
+        div.flowItem[data-chat-flow-kind=tool-call]   ← 同上
+```
+
+而 `chat-rise` 有一条守卫：**成员所在的组在本批挂载 → 整条跳过**。于是在 alpha.4 上，一个活回合的思考行与工具调用第一个都不淡；`rc.5` 上组与成员分两批到，所以看不出来。
+
+### 改法（两半）
+
+**① 守卫换成「首见才有淡入」。** 组根带 `data-chat-group-key`（三个版本都写），用它记住见过哪些组：整组挂载**第一次出现**时淡，重挂载（会话切换、重渲染、翻回历史）不淡。这正是用户要求的语义。键取不到时（`data-chat-group-key` 与 `data-turn-process` 都没有）退回不淡，宁可不动历史。
+
+**② 「读者展开的盒子」这条守卫保留，但换成正确的判据。** 原来靠「组是本批挂载的」来挡阅读器展开，现在改用 `chat-fold` 自己写的 `data-dsh-claude-rolling`：正在滚动打开的 body 已经整体淡出，里面的行不该叠第二层 opacity。
+
+### 夹具：新增 `test/dom/rise.html`（7 例）
+
+用 alpha.4 源码里的真实嵌套建 DOM，逐条验证：
+
+| 用例 | 旧代码 | 新代码 |
+| --- | --- | --- |
+| 思考行加入已存在的组会淡 | ✔ | ✔ |
+| 工具行加入已存在的组会淡 | ✔ | ✔ |
+| **整组带成员挂载会淡** | **✖** | ✔ |
+| 子调用列表展开会淡 | ✔ | ✔ |
+| 滚动打开盒子里的行不重复淡 | — | ✔ |
+| **同一组第二次挂载不再淡** | — | ✔ |
+
+写到第三例时自己的夹具踩了坑：所有用例复用 `group:1` 同一个键，前两例就把它记成「见过」，第三例因此变红。**是夹具的键不对，不是代码错**——这也顺带证明了记录确实生效。改成每例唯一键后通过。
+
+两条新规则都验证过抓得住回退：去掉首见判定 → 第六例红（`remount true`）；恢复 → 63/63。
+
+### 规模与验证
+
+lib/client.js 256774 bytes；typecheck 通过；npm test 37/37；npm run test:dom **63/63** 连跑两次稳定；零引用导出 0；`npm run check:host` 三个版本 **39 个标记全部存在**。
+
+### 保留的 rc.5 兼容
+
+`data-chat-group-key` 在 `0.2.2-rc.5` / `0.2.3-alpha.3` / `0.2.3-alpha.4` 的 `ChatGroupSeat` 里都是同一行写的；`data-turn-process` 三版也都在。**没有按版本分支**，三个版本走同一条判据。
+
 ## 0.4.27 — 2026-12-06
 
 ### 跟进上游 `f027c96`：折叠判定的收窄（alpha.4 的不可展开 DisclosureRow）

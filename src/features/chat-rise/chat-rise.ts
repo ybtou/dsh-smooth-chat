@@ -61,6 +61,10 @@ const EXIT_ATTR = 'data-dsh-claude-exit'
 const EXIT_ROWS_LIMIT = 4
 /** The departure ceiling for sub-call rows: the same one host mount. */
 const SUBTOOL_EXIT_LIMIT = HOST_SUB_CALL_LIST_LIMIT
+/** The group root's own key, written by ChatGroupSeat in every version this serves. */
+const GROUP_KEY_ATTRIBUTE = 'data-chat-group-key'
+/** The turn number on the turn-process wrapper: the fallback identity of a group. */
+const TURN_PROCESS_ATTRIBUTE = 'data-turn-process'
 
 /**
  * A block the host adds to a process group that already stands fades in: the
@@ -97,6 +101,29 @@ export function install(): () => void {
     const faded = new WeakSet<Element>()
     /** Rows this module put back to leave; a re-insertion must not be read as an arrival. */
     const exiting = new WeakSet<Element>()
+    /**
+     * The host key a turn's process group is remembered under. The group root
+     * carries it in every version this plugin serves (`data-chat-group-key`,
+     * written by ChatGroupSeat); the wrapper's turn number is the fallback, and
+     * null means the group cannot be recognised across a remount.
+     */
+    const groupKeyOf = (group: Element): string | null =>
+      group.getAttribute(GROUP_KEY_ATTRIBUTE)
+      ?? group.closest(`[${TURN_PROCESS_ATTRIBUTE}]`)?.getAttribute(TURN_PROCESS_ATTRIBUTE)
+      ?? null
+    /**
+     * Groups whose whole-group mount has already been handled.
+     *
+     * A group mounting WITH its members fades them the first time it appears and
+     * never again: the host remounts groups on a session switch, on a re-render
+     * and when a page of transcript is scrolled back to, and animating those is
+     * animating a transcript the reader has already read. A member arriving into
+     * a group that already stands is streaming news and fades either way.
+     *
+     * shortcut: one short string per turn group seen on this page; upgrade if a
+     *   session ever holds thousands of turns.
+     */
+    const seenGroups = new Set<string>()
 
     const fade = (node: HTMLElement) => {
       if (faded.has(node)) return
@@ -180,6 +207,7 @@ export function install(): () => void {
 
     const onRecords = (records: MutationRecord[]) => {
       tally.batches += 1
+      /** The process groups this batch mounted, so a member's first sight can be judged. */
       const mounted = new Set<Element>()
       const arrived: HTMLElement[] = []
       const subArrived: HTMLElement[] = []
@@ -257,8 +285,20 @@ export function install(): () => void {
       if (subDeparted > SUBTOOL_EXIT_LIMIT) skip('sub-rows departed over the limit')
       if (arrived.length > 0 && arrived.length <= FADE_ROWS_LIMIT) {
         for (const node of arrived) {
+          // A box chat-fold is rolling open fades its own body; a row inside it
+          // must not fade a second time.
+          if (node.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('arrival inside a box rolling open'); continue }
+          // A group mounting WITH its members fades them the first time it appears
+          // and never again. 0.2.3-alpha.4 mounts a turn's process group and its
+          // first members in one batch, so a group-mount test that refused outright
+          // swallowed every thinking row and tool call of a live turn; one that
+          // always allowed animated a transcript the reader had already read.
           const group = node.closest(PROCESS_GROUP_SELECTOR)
-          if (group !== null && mounted.has(group)) { skip('arrival in a group mounted this batch'); continue }
+          if (group !== null && mounted.has(group)) {
+            const key = groupKeyOf(group)
+            if (key === null || seenGroups.has(key)) { skip('arrival in a group seen before'); continue }
+            seenGroups.add(key)
+          }
           // A container faded as a callBlock would also wrap subtool rows; let
           // the children fade on their own instead of stacking two opacities.
           if (subArrived.length > 0 && subArrived.some(row => node.contains(row))) { skip('arrival wraps sub-rows'); continue }
@@ -267,8 +307,7 @@ export function install(): () => void {
       }
       if (subArrived.length > 0 && subArrived.length <= SUBTOOL_FADE_LIMIT) {
         for (const node of subArrived) {
-          const group = node.closest(PROCESS_GROUP_SELECTOR)
-          if (group !== null && mounted.has(group)) { skip('sub-row in a group mounted this batch'); continue }
+          if (node.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('sub-row inside a box rolling open'); continue }
           fade(node)
         }
       }
@@ -279,6 +318,12 @@ export function install(): () => void {
         for (const { node, parent, before } of departed) {
           if (exit(node, parent, before)) tally.exited += 1
         }
+      }
+      // A group whose fade this batch skipped is still seen: the next time the
+      // host mounts it, it is a transcript rather than news.
+      for (const group of mounted) {
+        const key = groupKeyOf(group)
+        if (key !== null) seenGroups.add(key)
       }
     }
 

@@ -26,6 +26,7 @@ const PAGES = [
   { page: 'exit.html', entry: 'exit-entry.ts', bundle: 'exit.js' },
   { page: 'flight.html', entry: 'flight-entry.ts', bundle: 'flight.js' },
   { page: 'marker.html', entry: 'marker-entry.ts', bundle: 'marker.js' },
+  { page: 'rise.html', entry: 'rise-entry.ts', bundle: 'rise.js' },
   { page: 'overload.html', entry: 'overload-entry.ts', bundle: 'overload.js' },
 ]
 const PORT = Number(process.env.DOM_TEST_PORT ?? 9450)

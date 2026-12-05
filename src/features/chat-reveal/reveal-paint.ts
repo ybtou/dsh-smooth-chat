@@ -10,6 +10,7 @@ import {
   CHAT_REVEAL_STEPS,
   CHAT_REVEAL_YIELD_MS,
 } from './reveal-params'
+import { profileSink, profiling } from '@dsh-smooth-chat/engine/profiler'
 import type { RevealRun, RevealState } from './reveal-params'
 import type { RunColourPublisher } from './reveal-colour'
 
@@ -71,6 +72,12 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
    *     task — a batch of two characters should not rebuild a table of sixty.
    */
   const paint = (now: number, fromFrame: boolean, fresh?: readonly RevealRun[]) => {
+    if (!profiling()) return paintInner(now, fromFrame, fresh)
+    const startedAt = performance.now()
+    try { return paintInner(now, fromFrame, fresh) } finally { profileSink.paint(performance.now() - startedAt) }
+  }
+
+  const paintInner = (now: number, fromFrame: boolean, fresh?: readonly RevealRun[]) => {
     state.cancelPaintFrame = null
     if (state.liveRuns.length === 0) {
       clearHighlights()

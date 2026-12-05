@@ -1,15 +1,6 @@
 import { subscribeMutations } from '@dsh-smooth-chat/engine/bus'
-import type { FoldPressReading } from '../../shared/fold-toggle'
 import { collectFoldRows, createFoldScheduler } from './fold-scheduler'
-import { foldControlAt, foldControlAtBottom, foldExpandedBody } from './glide/targets'
-import { inPagePixels } from '../../shared/page-zoom'
-import { EXPANDED_ATTRIBUTE, ROW_PHASE_ATTRIBUTE, RUNNING_STATE, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
-
-/** The toggle control inside a thinking row across both host DisclosureRow and button shapes. */
-export function thinkRowControl(row: Element) {
-  const control = row.querySelector('[role="button"], button')
-  return control instanceof HTMLElement ? control : null
-}
+import { EXPANDED_ATTRIBUTE, ROW_PHASE_ATTRIBUTE, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
 
 /* Host ReasoningRow starts collapsed; phase and expanded state are its contract (D3).
    onRows precedes automatic presses so the reasoning window sees the same batch. */
@@ -19,33 +10,12 @@ export function createReasoningFold(onRows?: (rows: readonly Element[]) => void)
     phase: row => row.getAttribute(ROW_PHASE_ATTRIBUTE) ?? '',
     rows: () => document.querySelectorAll(THINK_ROW_SELECTOR),
     onRows,
-    press(row) {
-      // Upstream lets a reader keep the row closed; this plugin always follows
-      // the model's work, so a running row opens.
-      const phase = row.getAttribute(ROW_PHASE_ATTRIBUTE) ?? ''
-      const desiredExpanded = phase === RUNNING_STATE
-      if (row.hasAttribute(EXPANDED_ATTRIBUTE) === desiredExpanded) return null
-      const control = thinkRowControl(row)
-      return control === null ? null : {
-        control,
-        state: phase,
-        settled: () => row.hasAttribute(EXPANDED_ATTRIBUTE) === desiredExpanded,
-      }
-    },
-    read(rows): FoldPressReading | null {
-      // Per batch: the glide consumes these heights only during this frame (D40).
-      const heights = new Map<Element, number>()
-      let atBottom: boolean | null = null
-      for (const row of rows) {
-        const pressed = thinkRowControl(row)
-        const control = pressed === null ? null : foldControlAt(pressed)
-        if (control === null) continue
-        if (atBottom === null) atBottom = foldControlAtBottom(control)
-        const body = foldExpandedBody(control)
-        if (body !== null) heights.set(body, inPagePixels(body.getBoundingClientRect().height))
-      }
-      return atBottom === null ? null : { atBottom, heights }
-    },
+    // A thinking row is never pressed for the reader: it starts folded and
+    // stays as he left it, running or done. The stream below still follows a
+    // row he opens himself (reasoning-stream.ts windows any running, expanded
+    // row), so "逐字跟随" is what he sees once he looks, not a row that opens
+    // on its own.
+    press: () => null,
   })
   const stopMutations = subscribeMutations(document.body, {
     subtree: true,

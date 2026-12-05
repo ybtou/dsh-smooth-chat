@@ -1,6 +1,7 @@
 import { mutationSubscriptionSet, mutationSubscriptions } from './table'
 import type { MutationSubscription } from './table'
 import { selectedRecords } from './selection'
+import { profileSink, profiling, subscriptionShape } from '../profiler'
 
 /**
  * Handing one batch's records to the subscriptions that hear them, in the order
@@ -54,9 +55,7 @@ function dispatchSlices() {
       if (!mutationSubscriptionSet.has(subscription)) continue
       const selected = selectedRecords(subscription, batch.records)
       // One subscriber's error must neither stop the others nor vanish (D12).
-      if (selected.length > 0) {
-        try { subscription.callback(selected) } catch (error) { reportError(error) }
-      }
+      if (selected.length > 0) runSubscriber(subscription, selected)
       // Selecting from a large batch costs time even when nothing is selected,
       // so the budget is read after every turn; the cursor already points past
       // this subscription, and the next slice resumes in delivery order.
@@ -73,7 +72,18 @@ function dispatchSlices() {
 function deliver(subscription: MutationSubscription, records: MutationRecord[]) {
   const selected = selectedRecords(subscription, records)
   if (selected.length === 0) return
+  runSubscriber(subscription, selected)
+}
+
+/** Run one subscriber's callback, timed when a profiling pane is mounted. */
+function runSubscriber(subscription: MutationSubscription, selected: MutationRecord[]) {
+  if (!profiling()) {
+    try { subscription.callback(selected) } catch (error) { reportError(error) }
+    return
+  }
+  const started = performance.now()
   try { subscription.callback(selected) } catch (error) { reportError(error) }
+  profileSink.callback(subscriptionShape(subscription.options), performance.now() - started)
 }
 
 export function routeRecords(records: MutationRecord[], audience: MutationSubscription[] = mutationSubscriptions.slice()) {

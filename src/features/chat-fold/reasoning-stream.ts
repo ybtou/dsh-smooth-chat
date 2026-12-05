@@ -3,7 +3,6 @@ import { observeMatches } from '@dsh-smooth-chat/engine/bus'
 import { motionMs } from '../../shared/motion'
 import { EXPANDED_ATTRIBUTE, PROCESS_BODY_SELECTOR, REASONING_TEXT_SELECTOR, ROW_PHASE_ATTRIBUTE, RUNNING_STATE, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
 import { isChatFoldBusy } from './glide/busy'
-import { thinkRowControl } from './reasoning-fold'
 
 /* Adapted from transitions.dev's "Reasoning stream" (MIT) for live text. The nearest boxed ancestor
    clips because host slots may use display:contents. Reuse the fold observer and frame read/write
@@ -72,6 +71,12 @@ interface Plan {
   step: Step | null
   /** What the text measures now, for a row keeping the window it holds. */
   grow: Measure | null
+}
+
+/** The toggle control inside a thinking row across both host DisclosureRow and button shapes; its height is the header the cap leaves room for. */
+function thinkRowControl(row: Element) {
+  const control = row.querySelector('[role="button"], button')
+  return control instanceof HTMLElement ? control : null
 }
 
 /** The rendered reasoning text of a row, or null while the host renders none. */

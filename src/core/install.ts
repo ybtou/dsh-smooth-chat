@@ -5,6 +5,7 @@
  */
 
 import { closeHostSeats } from '@dsh-smooth-chat/engine/host'
+import { installProfiler } from '@dsh-smooth-chat/engine/profiler'
 import type { HostContext } from '@dsh-smooth-chat/engine/host'
 import { PACKAGE_NAME, STYLE_STAMP_ATTR, VERSION_ATTR } from '../constants'
 import { FEATURES } from '../features'
@@ -39,6 +40,8 @@ export function installChatMotion(ctx: HostContext) {
   const version = (globalThis as { __dshSmoothChatVersion?: string }).__dshSmoothChatVersion
   if (version !== undefined) document.body.setAttribute(VERSION_ATTR, version)
   const stopSheet = mountMainStylesheet(MAIN_SHEETS)
+  // A page opened with #smooth-chat-profile shows the panel; nothing else changes.
+  const stopProfiler = window.location.hash.includes('smooth-chat-profile') ? installProfiler(ctx) : null
 
   const order = [...FEATURES].sort((left, right) => left.order - right.order)
   const stops: (() => void)[] = []
@@ -62,6 +65,7 @@ export function installChatMotion(ctx: HostContext) {
 
   return function teardown() {
     for (const stop of stops.reverse()) stop()
+    stopProfiler?.()
     document.body.removeAttribute(STYLE_STAMP_ATTR)
     document.body.removeAttribute(VERSION_ATTR)
     stopSheet()

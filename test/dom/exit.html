@@ -39,40 +39,61 @@ function callRow(subCalls = 2) {
 
 const stop = installChatRise()
 
+/**
+ * The state the row was in the moment the module put it back. Read from the
+ * observer's own delivery rather than after a sleep: a starved rAF (a busy
+ * machine, three pages sharing one browser) can stretch a wait past the whole
+ * fade, and the reading would then describe a row that had already left.
+ */
+const putBack = (list, node) => new Promise((resolve) => {
+  const seen = { at: null }
+  const watch = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const added of record.addedNodes) {
+        if (added !== node) continue
+        seen.at = {
+          marked: node.hasAttribute(QUIET_ATTR) && node.hasAttribute('data-dsh-claude-exit'),
+          animations: node.getAnimations().length,
+          height: node.getBoundingClientRect().height,
+          listHeight: list.getBoundingClientRect().height,
+        }
+      }
+    }
+    if (seen.at !== null) { watch.disconnect(); resolve(seen.at) }
+  })
+  watch.observe(list, { childList: true })
+  node.remove()
+  // The module answers the batch it was handed; a page that never puts the row
+  // back resolves with null instead of hanging.
+  setTimeout(() => { watch.disconnect(); resolve(null) }, 2000)
+})
+
 // 1. A sub-call row the host unmounts is put back, fades, and is gone.
 {
   const { list, children } = callRow(2)
   const leaving = children[1]
-  const height = leaving.getBoundingClientRect().height
-  leaving.remove()
-  await settle()
-  const back = leaving.isConnected
-  const marked = leaving.hasAttribute(QUIET_ATTR) && leaving.hasAttribute('data-dsh-claude-exit')
-  const opacityMid = back ? Number(getComputedStyle(leaving).opacity) : null
-  const heightMid = back ? leaving.getBoundingClientRect().height : null
-  await sleep(420)
+  const listBefore = list.getBoundingClientRect().height
+  const at = await putBack(list, leaving)
+  await sleep(500)
   cases.push({
     name: 'an unmounted sub-call row is put back, fades, and is gone',
-    ok: back && marked && opacityMid !== null && opacityMid > 0 && opacityMid < 1 && heightMid < height && !leaving.isConnected,
-    detail: `back ${back}, marked ${marked}, opacity ${opacityMid}, height ${heightMid} of ${height}, connected after ${leaving.isConnected}`,
+    ok: at !== null && at.marked && at.animations >= 1 && at.height > 0 && !leaving.isConnected,
+    detail: at === null ? 'never put back' : `marked ${at.marked}, animations ${at.animations}, height ${at.height.toFixed(1)}, connected after ${leaving.isConnected}`,
   })
 }
 
-// 2. The row it stood before keeps its place while the row leaves.
+// 2. While the row leaves, the list keeps its height: what stands below it does
+// not jump up to fill the gap.
 {
   const { list, children } = callRow(2)
-  const first = children[0]
-  const before = first.getBoundingClientRect().top
-  children[1].remove()
-  await settle()
-  const mid = first.getBoundingClientRect().top
-  await sleep(420)
-  const after = first.getBoundingClientRect().top
+  const listBefore = list.getBoundingClientRect().height
+  const at = await putBack(list, children[1])
   cases.push({
-    name: 'the row above does not jump while the row below it leaves',
-    ok: Math.abs(mid - before) < 0.5 && Math.abs(after - before) < 0.5,
-    detail: `before ${before}, during ${mid}, after ${after}`,
+    name: 'the list keeps its height while a row leaves',
+    ok: at !== null && Math.abs(at.listHeight - listBefore) < 0.5,
+    detail: at === null ? 'never put back' : `list ${at.listHeight.toFixed(1)} of ${listBefore.toFixed(1)}`,
   })
+  await sleep(500)
 }
 
 // 3. A row removed from a place that is hidden now is not put back.

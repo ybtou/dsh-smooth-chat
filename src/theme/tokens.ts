@@ -13,6 +13,8 @@ export const MOTION = {
   '--dsh-claude-duration-feedback': '120ms',
   '--dsh-claude-duration-reveal': '120ms',
   '--dsh-claude-duration-surface': '150ms',
+  // The sent message's flight from the composer card to its row.
+  '--dsh-claude-duration-flight': '400ms',
   '--dsh-claude-duration-roll': '160ms',
   '--dsh-claude-duration-move': '200ms',
   '--dsh-claude-duration-slide': '240ms',

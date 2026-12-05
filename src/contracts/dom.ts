@@ -51,6 +51,10 @@ export const FOLLOW_THRESHOLD_PX = 25
 export const CHAT_RUNNING_SELECTOR = '[data-chat-running]'
 /** The composer area: a pointer or key inside it is the reader typing, not taking the scroll over. */
 export const COMPOSER_SELECTOR = '[data-composer-seat]'
+/** The card the input sits in; the send flight lifts a copy of the whole card. */
+export const COMPOSER_CARD_SELECTOR = '[data-composer-card]'
+/** The draft's own scroll area inside that card. */
+export const COMPOSER_SCROLL_SELECTOR = '[data-input-scroll]'
 /** The composer's editable surface (contenteditable); the caret motion is drawn for it. */
 export const COMPOSER_INPUT_SELECTOR = '[data-composer-input]'
 /**
@@ -66,6 +70,11 @@ export const COMPOSER_TEXTAREA_SELECTOR = '[data-composer-seat] textarea'
 export const COMPOSER_COMPOSING_ATTRIBUTE = 'data-composer-composing'
 /** The echo bubble the host mounts the moment a submission goes through. */
 export const SUBMISSION_ECHO_SELECTOR = '[data-submission-echo]'
+/**
+ * The bubble the host draws around a reader's message, marked on the bubble
+ * itself: the reader's own message is told from the answer's without its text.
+ */
+export const MESSAGE_BUBBLE_SELECTOR = '[data-message-bubble]'
 /**
  * The key of the chat node a flow row renders, the same key the loaded
  * timeline's node carries: how a row is matched to its node.

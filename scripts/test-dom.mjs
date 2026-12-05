@@ -24,6 +24,7 @@ const PAGES = [
   { page: 'reveal.html', entry: 'entry.ts', bundle: 'reveal.js' },
   { page: 'fold-open.html', entry: 'fold-open-entry.ts', bundle: 'fold-open.js' },
   { page: 'exit.html', entry: 'exit-entry.ts', bundle: 'exit.js' },
+  { page: 'flight.html', entry: 'flight-entry.ts', bundle: 'flight.js' },
 ]
 const PORT = Number(process.env.DOM_TEST_PORT ?? 9450)
 const BROWSERS = [

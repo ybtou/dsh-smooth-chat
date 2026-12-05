@@ -2,6 +2,44 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.0 — 2026-12-05
+
+### 消息气泡从输入框飞出来
+
+移植上游 `packages/client/src/features/chat-send/`（1813 行，7 个模块）：读者按下发送后，输入卡片**变形成气泡**沿一条曲线飞到他那一行落位。
+
+做的事：
+
+- `chat-send.ts`（`send-flight.ts` 的移植）：按 Enter 或点卡片捕获起点快照，等宿主的 echo 出现，起一个 stand-in——把卡片克隆出来、复制它整条祖先链（`display:contents` 的座位也穿过），在`fixed` 定位下按页面自己的像素摆放；真实行标 `data-dsh-claude-send-flight` 隐藏。每帧读一次目标框、写一次位移，落地按"两帧都停住"判定，之后与真实气泡交叉淡入。
+- `send-morph.ts` / `send-shape.ts`：位移用临界阻尼弹簧、高度用欠阻尼弹簧（落地的回弹就是这个），形状在 `CHAT_MORPH_END = 0.45` 前收敛，再晚右缘就会在落地前一帧越出列。文字按宽度阶梯预排版（最多 14 层），工具栏与光晕按份额退场。
+- `send-snapshot.ts`：克隆前读几何、样式、祖先链与自定义属性；`chatSendOpaque` 把半透明气泡的填充压平到画布上，否则落地时会合成两次。
+- `send-rows.ts`：echo 与真实行的识别，以及"只看变动的根节点"的变更过滤。
+
+去掉的：上游这条特性有**两个**入口（`messageEnter: fly | grow`），本插件只留飞行，所以 `send-grow.ts` 整份没移植，manifest 没有开关，`motionReduced()` 的判断也去掉了（本插件恒为"总是"）。`startMorph` 的 `capped` 参数与 `chatSendTextWindows` 的 `held` 参数依赖上游的消息折叠，本插件没有折叠，一并去掉。
+
+与跟随的接口：`ui.chatSend.isEntering()`——滑行在飞行期间让开，正好覆盖"入场读的是行自己的盒子"那一段；没有这个特性时跟随退回引擎自己的提交窗口（`submissionHolds()`）。
+
+### 为移植补齐的引擎件
+
+- `shared/page-zoom.ts`：`pageViewport()`（0.1.3 判为死代码删掉，飞行要用）。
+- `engine/colour.ts`：`colorParts` / `colorAlpha` / `resolveColour`（同一原因删过，气泡填充与卡片表面要用）。
+- `engine/chat-dom.ts`：`userBubble(row)` 与 `CHAT_ROW_SELECTOR`。
+- `engine/host-seats.ts`：`findComposerInput()`。
+- `contracts/dom.ts`：`COMPOSER_CARD_SELECTOR` / `COMPOSER_SCROLL_SELECTOR` / `MESSAGE_BUBBLE_SELECTOR`（在宿主 0.2.2-rc.5 的 `dsh-client-ui-conversation` / `dsh-client-ui-chat` 里逐个核对过）。
+- `theme/tokens.ts`：`--dsh-claude-duration-flight: 400ms`（上游同值）。
+
+### 验证
+
+- `npm test` 14 例（新增 8 例覆盖飞行曲线：弹簧起止与超调、形状单调且提前收敛、圆角在两种缩放下保持形状且不除零、阴影 spread 只读长度不读 `rgb()` 数字、阶梯不透明度、半透明压平、不可读长度算 0）。
+- `test/dom/flight.html`（新页面，7 例，真 Chromium）：卡片能被读取；能建出 stand-in；按下发送后 stand-in 上台且 echo 被隐藏、宽度与卡片一致、有动画在跑；它朝目标移动；落地后 echo 交还且 stand-in 消失；没有 echo 的按键不动作；卸载后 stand-in 与隐藏标记都清掉。
+- `npm run test:dom` 34/34，连跑四次稳定；`npm run typecheck` 通过；零引用导出 0；`lib/client.js` 243021 bytes。
+
+### 量过但没改
+
+- **夹具里的飞行是"最小可用"验证，不是观感验证**：stand-in 的祖先链、`--dsh-*` 自定义属性、hero 态最小高度这些都要真页面的样式表才成立。真机上是否变形得自然，得看实际效果。
+- 上游那条 `SUB_CALL_LIST_LIMIT` 式的省略行、以及 `send-flight.css` 里 `--dsh-claude-layer-takeover` 的层级值，本插件没有那套 token，用了 `2147483000` 的兜底。
+- 未做：`chat-send.settings.ts` 的设置页（本插件无设置页）；`chat-send.copy.json` 的文案（无 UI）。
+
 ## 0.2.0 — 2026-12-05
 
 ### 子工具行消失时没有淡出

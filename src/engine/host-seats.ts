@@ -7,7 +7,7 @@
  * generation that opened it.
  */
 
-import { CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR, PHASE_ATTRIBUTE } from '@dsh-smooth-chat/contracts/dom'
+import { COMPOSER_INPUT_SELECTOR, CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR, PHASE_ATTRIBUTE } from '@dsh-smooth-chat/contracts/dom'
 import { subscribeMutations } from './bus'
 import { closestFrom } from './dom'
 
@@ -103,6 +103,9 @@ export function cacheFirstMatch<T extends Element>(selector: string) {
 
 /** The session scroller: the element the host hangs its own follow off (D40). */
 export const findConversationScroller = cacheFirstMatch<HTMLElement>(CONVERSATION_SCROLL_SELECTOR)
+
+/** The composer's editable surface: the one element a draft is typed into. */
+export const findComposerInput = cacheFirstMatch<HTMLElement>(COMPOSER_INPUT_SELECTOR)
 
 /** The shown conversation: the element carrying its session id, and the id itself. */
 const CONVERSATION_SESSION = `[${CONVERSATION_SESSION_ATTRIBUTE}]`

@@ -20,6 +20,15 @@ export interface ChatFoldHandle {
   isBusy(): boolean
 }
 
+/**
+ * What the follow reads off the send flight: whether the reader's message is
+ * still taking its place, so the slide stands down exactly while the entrance
+ * reads the row's own box.
+ */
+export interface ChatSendHandle {
+  isEntering(): boolean
+}
+
 /** A feature main module's `install`. */
 export type FeatureInstall = (ctx: HostContext, ui: Ui) => (() => void) | void
 
@@ -31,4 +40,5 @@ export interface Feature extends FeatureManifest {
 /** What a feature's install sees of the shared registry. */
 export interface Ui {
   chatFold?: ChatFoldHandle
+  chatSend?: ChatSendHandle
 }

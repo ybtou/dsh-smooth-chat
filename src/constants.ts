@@ -34,6 +34,15 @@ export const READER_HOLD_ATTR = 'data-dsh-claude-reader-hold'
 export const CHAT_FOLD_ATTR = 'data-dsh-claude-chat-fold'
 export const CHAT_ROLLING_ATTR = 'data-dsh-claude-rolling'
 
+/**
+ * The send flight's marks. The row the stand-in is flying to is hidden by the
+ * stylesheet through `send-flight`; the stand-in itself and the links that
+ * imitate its ancestors carry the other two.
+ */
+export const CHAT_FLYING_ATTR = 'data-dsh-claude-send-flight'
+export const CHAT_SEND_GHOST_ATTR = 'data-dsh-claude-send-ghost'
+export const CHAT_SEND_LINK_ATTR = 'data-dsh-claude-send-link'
+
 /** The follow's marks; `follow-hold` also tells a waiting row it is pinned. */
 export const CHAT_FOLLOW_ATTR = 'data-dsh-claude-chat-follow'
 export const FOLLOW_HOLD_ATTR = 'data-dsh-claude-follow-hold'

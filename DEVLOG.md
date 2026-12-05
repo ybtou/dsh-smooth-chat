@@ -2,6 +2,42 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.2 — 2026-12-05
+
+### 0.2.3-alpha 的「默认那一个」：折叠行现在淡入也淡出
+
+上一轮修的是 rc.5 的成批退场（上限 4 挡住了一次结束的全部子行）。但用户指出目标其实是 alpha.3 的形状：**一个调用在跑、且行没展开时，宿主只画一个子调用**。
+
+读 alpha.3 的源码确认了它的渲染：
+
+```js
+const currentSubCall = toolRowModel(toolName, block).state === 'running' && !expanded
+  ? block.subCalls.findLast(child => !('kind' in child)) ?? block.subCalls.at(-1)
+  : undefined
+// …
+<div className={clsx(nested, currentSubCall)} data-current-subcall={block.callId} inert>
+  <ToolCall callId={block.callId} … />
+</div>
+```
+
+即：运行中且未展开时画一个 `[data-current-subcall]` 盒子（`inert`，不可交互），装的是最后一个仍在跑的子调用；点开这一行时 `currentSubCall` 变 `undefined`，**这个盒子被卸载、整份 `[data-subcalls]` 列表在它的位置挂载**。
+
+rc.5 里没有这个形状（`data-current-subcall` / `CurrentSubCall` 在 rc.5 的包里不存在），所以之前两条路径都没覆盖它。
+
+改动（`chat-rise.ts`）：
+
+- 退场判定新增两种形状：`[data-current-subcall]` 本身，以及**任何装着别的调用的 call row 的被移除盒子**（它的父级链上有 call row）。两者都归入子行退场（`sub`），因此整份列表接手时不会被当成整页拆除。
+- 进场判定新增：折叠行**作为一个盒子**淡入（`subArrived`），它里面的 call row 不再单独淡入（否则叠两层透明度）。因为折叠行通常随外层调用行一起挂载，所以对每个新增节点还要查它的子树 —— 只看顶层节点会漏掉，这一条是夹具当场抓出来的。
+
+### 规模与验证
+
+lib/client.js 617766 bytes；typecheck 通过；npm test 14/14；npm run test:dom **74/74** 连跑两次稳定（新增 2 例：折叠行作为一个整体淡入且内层行不重复淡入；列表接手时折叠行被放回、淡出、最终移除）；零引用导出 0。
+
+### 量过但没改
+
+- 展开时整份列表的进场仍按 `SUBTOOL_FADE_LIMIT = 12` 判定：alpha.3 的列表默认显示到 20 个，所以一次展开通常**不淡入**（读者自己发起的展开，不该整块动）。要它淡入就把上限调高，告诉我。
+- `inert` 的盒子不可交互：淡入淡出只改透明度与高度，不碰 `inert`，所以展开的手势不会被动画期间拦下。
+
 ## 0.4.1 — 2026-12-05
 
 ### 退场淡出没生效：子行成批离开被当成整页拆除

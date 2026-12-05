@@ -31,6 +31,13 @@ const FADE_DURATION_MS = motionMs('--dsh-claude-duration-stream-fade')
 const FLOW_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
 const CALL_ROW_SELECTOR = `[${CHAT_CALL_ID_ATTRIBUTE}]`
 /**
+ * The one sub-call a running program call shows while its row stands folded
+ * (0.2.3-alpha): the last sub-call still at work, drawn inert. Expanding the
+ * row takes it away and mounts the whole list in its place, so this row both
+ * arrives and leaves on its own.
+ */
+const CURRENT_SUBCALL_SELECTOR = '[data-current-subcall]'
+/**
  * A sub-call row: a call row inside another one. `parent` is the element the
  * row hangs from — its own `parentElement` while it stands, the record's target
  * once the host has unmounted it and that chain is gone.
@@ -185,7 +192,13 @@ export function install(): () => void {
           // so the row's own mark and the element it left are what tell it.
           for (const node of record.removedNodes) {
             if (!(node instanceof HTMLElement)) continue
-            const sub = isSubCall(node, parent)
+            // The folded row of a running call (0.2.3-alpha) is a box of its own:
+            // it holds a call row, and its parent is the call it belongs to. A
+            // removed wrapper of that kind counts as a sub-row departure too, so
+            // a whole list taking its place does not read as a teardown.
+            const folded = node.matches(CURRENT_SUBCALL_SELECTOR)
+              || (node.querySelector(CALL_ROW_SELECTOR) !== null && parent.closest(CALL_ROW_SELECTOR) !== null)
+            const sub = isSubCall(node, parent) || folded
             const isRow = node.matches(SUBCALLS_SELECTOR)
               || sub
               || (parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))
@@ -199,7 +212,18 @@ export function install(): () => void {
           if (node.closest(`[${EXIT_ATTR}]`) !== null) continue
           if (node.matches(PROCESS_GROUP_SELECTOR)) mounted.add(node)
           for (const group of node.querySelectorAll(PROCESS_GROUP_SELECTOR)) mounted.add(group)
+          // The folded row arrives as one box holding a call row: fading the box
+          // is the whole of it, and the row inside must not fade a second time.
+          // It usually arrives inside the call row the host mounts with it, so
+          // the boxes under an added node are looked for as well as the node.
+          for (const box of node.querySelectorAll<HTMLElement>(CURRENT_SUBCALL_SELECTOR)) {
+            subArrived.push(box)
+          }
           if (!(node instanceof HTMLElement)) continue
+          if (node.matches(CURRENT_SUBCALL_SELECTOR)) {
+            subArrived.push(node)
+            continue
+          }
           if (isSubCall(node, node.parentElement)) {
             subArrived.push(node)
             continue
@@ -215,6 +239,9 @@ export function install(): () => void {
           for (const row of node.querySelectorAll<HTMLElement>(
             `${PROCESS_ROW_SELECTOR}, ${CALL_ROW_SELECTOR}`,
           )) {
+            // A row inside a box that fades as one block stays out of it: the
+            // folded row's own call row would otherwise fade twice.
+            if (row.closest(CURRENT_SUBCALL_SELECTOR) !== null) continue
             if (isSubCall(row, row.parentElement)) subArrived.push(row)
             else if (row.matches(PROCESS_ROW_SELECTOR)) arrived.push(row)
           }

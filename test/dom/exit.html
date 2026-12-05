@@ -217,6 +217,55 @@ const putBack = (list, node) => new Promise((resolve) => {
   })
 }
 
+// 6b. 0.2.3-alpha's folded row: a running call shows ONE sub-call, inert, and
+// expanding the row takes it away while the whole list mounts in its place.
+{
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:1')
+  const folded = document.createElement('div')
+  folded.className = 'sub'
+  folded.setAttribute('data-current-subcall', 'call:1.2')
+  folded.setAttribute('inert', '')
+  const inner = document.createElement('div')
+  inner.setAttribute('data-chat-call-id', 'call:1.2')
+  inner.textContent = 'the one at work'
+  folded.append(inner)
+  row.append(folded)
+  document.getElementById('root').replaceChildren(row)
+  await settle()
+  // It arrived as one box: it fades as one box, and its inner row does not
+  // fade a second time on top of it.
+  const innerFaded = inner.getAnimations().length > 0
+  cases.push({
+    name: 'the folded row arrives as one fading block',
+    ok: folded.isConnected && folded.getAnimations().length > 0 && !innerFaded,
+    detail: `box animations ${folded.getAnimations().length}, inner ${inner.getAnimations().length}`,
+  })
+  await sleep(420)
+
+  // Expanding: the folded row leaves and the whole list mounts in its place.
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  for (let i = 0; i < 3; i += 1) {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:1.' + (i + 1))
+    list.append(child)
+  }
+  folded.remove()
+  row.append(list)
+  await settle()
+  const back = folded.isConnected
+  const marked = folded.hasAttribute('data-dsh-claude-exit')
+  const gone = await until(() => !folded.isConnected)
+  cases.push({
+    name: 'the folded row is put back and fades when the list takes its place',
+    ok: back && marked && gone,
+    detail: `back ${back}, exit mark ${marked}, gone ${gone}`,
+  })
+}
+
 // 7. A row that arrives is not mistaken for a departure.
 {
   const { list } = callRow(1)

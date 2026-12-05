@@ -326,6 +326,99 @@ const putBack = (list, node) => new Promise((resolve) => {
   })
 }
 
+// 0.2.3-alpha.4's list crosses its own limit. `SUB_CALL_LIST_LIMIT = 24` and
+// `SUB_CALL_LIST_INITIAL = 20`: while a call holds 24 sub-calls the list renders
+// all of them, and the moment a 25th arrives it renders `slice(0, 20)` instead.
+// So that one batch takes FIVE rows away and mounts the omission row where they
+// stood. Activating the omission row doubles the limit, so the same five come
+// back and it unmounts.
+//
+// Both directions matter here. The omission row carries a `DisclosureRow` and
+// text, which is the shape `callBlock` reads as a call block; and five rows
+// leaving together is the case the exit ceiling has to cover.
+{
+  const host = document.getElementById('root')
+  host.replaceChildren()
+  // The real host keeps the call tree inside a flow row, and `callBlock` reads
+  // that ancestor: a fixture without it cannot answer this question.
+  const flow = document.createElement('div')
+  flow.setAttribute('data-chat-flow-kind', 'tool-call')
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:limit')
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  const subs = []
+  const make = (index) => {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:limit.' + index)
+    child.textContent = 'sub ' + index
+    return child
+  }
+  for (let i = 0; i < 24; i += 1) {
+    const child = make(i)
+    list.append(child)
+    subs.push(child)
+  }
+  row.append(list)
+  flow.append(row)
+  host.append(flow)
+  await settle()
+
+  // The 25th sub-call arrives and the host re-renders the truncated list.
+  const omittedRows = subs.slice(20)
+  const omission = document.createElement('div')
+  omission.setAttribute('data-subcalls-omitted', '5')
+  omission.setAttribute('role', 'button')
+  const disclosure = document.createElement('div')
+  disclosure.setAttribute('data-disclosure-row', '')
+  disclosure.textContent = '5 more'
+  omission.append(disclosure)
+  for (const child of omittedRows) child.remove()
+  list.append(omission)
+  await settle()
+
+  const putBack = omittedRows.filter(child => child.isConnected)
+  const truncated = await until(() => list.children.length === 21)
+  // Four nodes leave, not five: the host's twenty-fifth sub-call never had a node
+  // of its own, it is only counted by the omission row.
+  cases.push({
+    name: 'crossing the host list limit fades the four rows it drops, and settles on its list',
+    ok: putBack.length === 4 && truncated,
+    detail: 'put back ' + putBack.length + '/4, children ' + list.children.length,
+  })
+  // The omission row carries a DisclosureRow and text, so `callBlock` reads it as a
+  // call block and the arrival path fades it. Pinned here because that is a judgement
+  // about a button: a change to `callBlock` should move this case rather than show up
+  // as a silent difference on a host.
+  cases.push({
+    name: 'the omission row arrives as a call block and fades',
+    ok: fadedNodes.has(omission),
+    detail: 'omission faded ' + fadedNodes.has(omission),
+  })
+
+  // Activating the omission row: the limit doubles, the five come back, it goes.
+  for (const child of omittedRows) {
+    if (child.isConnected) child.remove()
+  }
+  const restored = []
+  for (let i = 20; i < 24; i += 1) {
+    const child = make(i)
+    list.append(child)
+    restored.push(child)
+  }
+  omission.remove()
+  await settle()
+  const cameBack = restored.filter(child => child.isConnected).length
+  cases.push({
+    name: 'activating the omission row brings its rows back, faded',
+    ok: cameBack === 4 && list.children.length === 24,
+    detail: cameBack + '/4 back, children ' + list.children.length,
+  })
+  host.replaceChildren()
+  await settle()
+}
 }
 run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String(error && error.stack || error) }] } })
   .then(() => {

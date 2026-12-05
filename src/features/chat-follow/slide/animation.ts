@@ -1,5 +1,3 @@
-import { motionEase } from '../../../shared/motion'
-import { GLIDE_EASE_TOKEN } from './params'
 import { slideCarried, type SlideRun } from './timing'
 
 /** The column's slide and its counter-slides, as one handle: one replace-mode animation at a time. */
@@ -46,7 +44,11 @@ export function createSlideAnimation(): SlideAnimation {
 
   const start = (flow: HTMLElement, counters: readonly HTMLElement[], from: number, duration: number) => {
     stop()
-    const timing = { duration, easing: motionEase(GLIDE_EASE_TOKEN) }
+    // Linear: the slide's speed is what a reader reads, and only a linear
+    // animation keeps the same speed from its first frame to its last. A curve
+    // starts at a multiple of its average speed, which is a jump on the first
+    // frame however long the slide is.
+    const timing = { duration, easing: 'linear' }
     // This frame's paint: the offset the write just took away, put back before
     // the animation exists (see inlineOffset).
     clearInlineOffset()

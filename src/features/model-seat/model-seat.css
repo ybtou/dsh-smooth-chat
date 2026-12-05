@@ -174,3 +174,57 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-hint {
 body[data-dsh-smooth-chat] .dsh-smooth-chat-switch input {
   flex: none;
 }
+
+/* ---------- the level's own card ---------- */
+/* The ported sheet gives this card `position: fixed` because the theme package
+   places it with positionAnchoredPopover. This plugin has no such placer: the
+   card hangs off the seat itself, which is already a positioning context, so it
+   follows the composer without a measurement pass. */
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat > .dsh-claude-effort-popover {
+  position: absolute;
+  left: auto;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 20rem;
+  padding: 10px 12px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base, #fff);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  transform-origin: bottom right;
+}
+
+/* The level's word: the ramp colour when the switch is on, the resting ink
+   otherwise. paintEffortTint writes data-tint and the percentage; the sheet
+   decides what they mean. */
+body[data-dsh-smooth-chat] .dsh-smooth-chat-effort-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-effort-name[data-tint] {
+  color: color-mix(
+    in oklch,
+    var(--dsh-claude-effort-low, var(--dsw-alias-brand-primary, #4d6bfe)),
+    var(--dsh-claude-effort-high, var(--dsw-alias-brand-primary, #4d6bfe)) calc(var(--dsh-smooth-chat-effort-tint, 0) * 1%)
+  );
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-level {
+  display: inline-flex;
+  align-items: center;
+  max-width: 8rem;
+  padding: 2px 8px 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-level:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}

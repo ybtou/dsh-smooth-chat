@@ -30,8 +30,13 @@ export interface SlotRegistration {
   children?: Record<string, SlotChildDeclaration>
   /** Builds the per-session kit the component receives. */
   inject: (sessionId: string) => Record<string, unknown>
-  /** Higher wins the seat; the host's own entry stands at the default. */
-  order?: number
+  /**
+   * Where this entry stands among the seat's registrations: LOWER wins and is
+   * the one drawn; the host's own entry stands at 0. Registering a second
+   * single entry at the same priority throws (the host's error: "register at a
+   * different priority to shadow it"), so a replacement must name a lower one.
+   */
+  priority?: number
 }
 
 /** The seat a registration was taken at: `release` gives it back. */
@@ -53,9 +58,15 @@ export interface ModelEntry {
   name: string
   description?: string
   provider?: string
-  /** The effort levels this model accepts, and which one it defaults to. */
-  reasoningEfforts?: { id: string, label?: string }[]
-  defaultEffort?: string
+  /**
+   * How this model reasons, in the host's own shape: the default effort and the
+   * levels it offers, each with the name the adapter gave it. A model that
+   * declares none reasons without levels, and gets no effort control.
+   */
+  reasoning?: {
+    defaultEffort?: string
+    efforts: { id: string, name: string }[]
+  }
 }
 
 /** One provider group of the catalog. */

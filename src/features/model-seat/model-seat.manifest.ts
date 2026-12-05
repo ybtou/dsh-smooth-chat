@@ -13,5 +13,10 @@ export default {
   id: 'modelSeat',
   order: 245,
   contracts: ['composer.model', 'composer.overlay'],
-  stylesheets: [{ file: 'model-seat.css', rank: 240 }],
+  stylesheets: [
+    { file: 'model-seat.css', rank: 240 },
+    // The effort card and slider rules, ported from the theme package
+    // effort/effort-picker.css with this plugin body stamp.
+    { file: 'effort-slider.css', rank: 241 },
+  ],
 } satisfies FeatureManifest

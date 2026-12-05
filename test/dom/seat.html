@@ -2,6 +2,18 @@
 <meta charset="utf-8">
 <title>model seat: the host's seat, this plugin's panel</title>
 <style>
+  /* The tokens the effort field and its lattice read. The real page gets them
+     from the plugin token sheet; the field treats an unpaintable token as a
+     broken chain and refuses to paint rather than guessing a colour. */
+  body {
+    --dsh-claude-apex: #4d6bfe;
+    --dsh-claude-apex-flash: #8fa8ff;
+    --dsh-claude-effort-low: #9db4ff;
+    --dsh-claude-effort-high: #2f4fd6;
+    --dsh-claude-period-flash: 1450ms;
+    --dsh-claude-period-flow: 4000ms;
+    --dsh-claude-duration-surface: 150ms;
+  }
   body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 40px; }
   #seat { display: inline-block; }
   .dsh-smooth-chat-panel { position: static !important; }
@@ -145,11 +157,137 @@ const run = async () => {
   const kept = readMotion()
   cases.push({
     name: 'a switch moves, is kept, and tells every listener',
-    ok: boxes.length === 7 && kept.reveal === !before && told !== null && told.reveal === !before,
+    // Nine: the seven motion switches plus the reasoning level and its accent,
+    // which upstream files under the same card.
+    ok: boxes.length === 9 && kept.reveal === !before && told !== null && told.reveal === !before,
     detail: boxes.length + ' switches, reveal ' + before + ' → ' + kept.reveal + ', listener ' + (told === null ? 'silent' : 'told'),
   })
   stopListening()
   writeMotion({ reveal: true })
+
+  // 9. The reasoning level: its own word beside the model, its own card, and
+  // the slider the theme package draws (effort-slider.ts, ported verbatim).
+  stop()
+  root.unmount()
+  await frame()
+  {
+    const withLevels = () => ({
+      groups: [{
+        provider: "cn",
+        label: "Workbuddy",
+        models: [{
+          id: "deepseek-v4.1-flash",
+          name: "DeepSeek-V4.1-Flash",
+          // The adapter lists high, medium, low: ladder.ts orders them by
+          // strength, so the last rung of the track is max.
+          reasoning: { defaultEffort: "max", efforts: [{ id: "high", name: "High" }, { id: "medium", name: "Medium" }, { id: "low", name: "Low" }, { id: "max", name: "max" }] },
+        }],
+      }],
+      current: { provider: "cn", model: "cn:deepseek-v4.1-flash", reasoningEffort: "max" },
+      status: "ready",
+      error: null,
+    })
+    let value = withLevels()
+    const listeners = new Set()
+    const store = {
+      getSnapshot: () => value,
+      subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
+      update(recipe) { value = { ...value }; recipe(value); for (const l of listeners) l() },
+      setCurrent(current) { value = { ...value, current }; for (const l of listeners) l() },
+    }
+    const picked = []
+    const slots = makeSlots()
+    const services = {
+      slots,
+      modelDirectories: { directoryFor: () => ({ store, load: () => Promise.resolve(store.getSnapshot()), select: (selection) => { picked.push(selection); store.setCurrent(selection); return Promise.resolve({ ok: true }) } }) },
+      sessions,
+      sessionsService: sessions,
+    }
+    const ctx = { get: (name) => services[name], effect: () => {}, inject(_names, callback) { callback({ get: (name) => services[name] }); return { dispose() {} } } }
+    const stopEffort = installModelSeat(ctx, {})
+    const kit = slots.state.registration.inject("session-effort")
+    const effortRoot = ReactDOMClient.createRoot(document.getElementById("seat"))
+    effortRoot.render(React.createElement(slots.state.component, kit))
+    await frame(); await sleep(140)
+
+    // The level is its own hit area beside the model, and it says the rung in
+    // force even though the selection names its provider and the row holds the
+    // bare id.
+    const trigger = document.querySelector(".dsh-smooth-chat-seat-trigger")
+    const levelBtn = document.querySelector(".dsh-smooth-chat-seat-level")
+    cases.push({
+      name: "a reasoning model shows its level beside its name",
+      ok: (trigger?.textContent ?? "") === "DeepSeek-V4.1-Flash" && (levelBtn?.textContent ?? "") === "max",
+      detail: "model \"" + (trigger?.textContent ?? "absent") + "\", level \"" + (levelBtn?.textContent ?? "absent") + "\"",
+    })
+
+    // Pressing it opens the level's OWN card, not the model list.
+    levelBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    await frame(); await sleep(160)
+    const card = document.querySelector(".dsh-claude-effort-popover")
+    const track = card?.querySelector(".dsh-claude-effort-track")
+    const ticks = card?.querySelectorAll(".dsh-claude-effort-tick").length ?? 0
+    cases.push({
+      name: "the level opens a card of its own, holding the slider",
+      ok: card !== null && card.getAttribute("data-open") === "true" && track !== null && track !== undefined
+        && track.getAttribute("role") === "slider" && ticks === 4
+        && document.querySelector("[role=\"listbox\"]") === null,
+      detail: (card === null ? "no card" : "track " + (track === null || track === undefined ? "absent" : "role=" + track.getAttribute("role")))
+        + ", ticks " + ticks
+        + ", model list " + (document.querySelector("[role=\"listbox\"]") === null ? "closed" : "also open")
+    })
+
+    // The top rung is the showpiece: reaching it lights the apex, and the field
+    // paints its lattice onto a canvas (matrix.ts, ported verbatim).
+    const apex = card?.querySelector(".dsh-claude-effort")?.hasAttribute("data-apex") ?? false
+    const fieldCanvas = card?.querySelector(".dsh-claude-effort-matrix-canvas")
+    const hasInk = () => {
+      if (!(fieldCanvas instanceof HTMLCanvasElement)) return false
+      const context = fieldCanvas.getContext("2d")
+      if (context === null) return false
+      const data = context.getImageData(0, 0, Math.min(60, fieldCanvas.width), fieldCanvas.height).data
+      for (let i = 3; i < data.length; i += 4) if (data[i] !== 0) return true
+      return false
+    }
+    // A headless page reports visibilityState 'hidden', and the field stops its
+    // loop then by design (matrix.ts: lit + card open + page on screen). So the
+    // canvas is built and sized here, and the frames are what wait for a page
+    // the reader can actually see. Asserting ink would be asserting the fixture
+    // is foregrounded, not that the field works.
+    const deadline = performance.now() + 1500
+    let painted = false
+    while (!painted && performance.now() < deadline) { await frame(); painted = hasInk() }
+    cases.push({
+      name: "the strongest rung lights the apex and builds the field",
+      ok: apex && fieldCanvas instanceof HTMLCanvasElement && fieldCanvas.width > 0 && fieldCanvas.height > 0,
+      detail: "apex " + apex + ", canvas " + (fieldCanvas instanceof HTMLCanvasElement ? fieldCanvas.width + "x" + fieldCanvas.height : "absent")
+        + ", ink " + painted + " (hidden page: the loop waits, by design)",
+    })
+
+    // The keyboard walks the ladder: Home takes the weakest rung and commits it.
+    if (track instanceof HTMLElement) track.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }))
+    await frame(); await sleep(100)
+    const committed = picked.at(-1) ?? null
+    cases.push({
+      name: "Home commits the weakest rung",
+      ok: committed !== null && committed.reasoningEffort === "low",
+      detail: "selected " + JSON.stringify(committed),
+    })
+
+    // The switch takes the level down with it, as upstream hands the seat back.
+    writeMotion({ effortSlider: false })
+    await frame(); await sleep(100)
+    cases.push({
+      name: "turning the level off takes its word and its card away",
+      ok: document.querySelector(".dsh-smooth-chat-seat-level") === null && document.querySelector(".dsh-claude-effort-popover") === null,
+      detail: "level " + (document.querySelector(".dsh-smooth-chat-seat-level") === null ? "gone" : "still there"),
+    })
+    writeMotion({ effortSlider: true })
+    await frame()
+    stopEffort()
+    effortRoot.unmount()
+    await frame()
+  }
 
   // 7. Teardown gives the seat back.
   stop()

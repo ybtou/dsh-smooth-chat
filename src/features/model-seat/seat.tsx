@@ -1,5 +1,6 @@
 import * as React from 'react'
 import type { ModelCatalogSnapshot, ModelDirectory, ModelEntry, ModelGroup, ModelSelectResult, ModelSelection } from '../../contracts/slots'
+import { EffortCard, EffortTrigger, useEffortReading } from './effort'
 
 /**
  * The composer's model seat, drawn by this plugin.
@@ -31,6 +32,8 @@ export interface SeatKit {
 export interface SettingsKit {
   read(): MotionSettings
   write(patch: Partial<MotionSettings>): void
+  /** Hear every switch that moves; another surface may own the write. */
+  subscribe(listener: (next: MotionSettings) => void): () => void
 }
 
 /** The switches the panel shows. Durations are the tokens'; these are the gates. */
@@ -49,6 +52,10 @@ export interface MotionSettings {
   rowSkip: boolean
   /** A thinking row opens by itself while the model works. */
   reasoningAutoOpen: boolean
+  /** The reasoning level sits beside the model, with its slider. */
+  effortSlider: boolean
+  /** The level wears the ladder's colour instead of the resting ink. */
+  effortAccent: boolean
 }
 
 export const DEFAULT_MOTION: MotionSettings = {
@@ -59,6 +66,8 @@ export const DEFAULT_MOTION: MotionSettings = {
   caret: true,
   rowSkip: true,
   reasoningAutoOpen: false,
+  effortSlider: true,
+  effortAccent: true,
 }
 
 /** The switches in the order the panel lists them. */
@@ -70,6 +79,8 @@ const SWITCHES: { key: keyof MotionSettings, label: string, hint: string }[] = [
   { key: 'caret', label: '光标滑动', hint: '输入框的光标跟随移动' },
   { key: 'rowSkip', label: '长会话优化', hint: '屏外的行跳过排版' },
   { key: 'reasoningAutoOpen', label: '思考自动展开', hint: '模型思考时自动打开思考行；关掉则保持折叠' },
+  { key: 'effortSlider', label: '推理等级滑块', hint: '在输入区工具栏显示推理等级按钮与调节滑块。' },
+  { key: 'effortAccent', label: '推理等级强调色', hint: '等级名按阶梯的强弱上色，而不是用正文色。' },
 ]
 
 /** The catalog's models flattened to what a row needs. */
@@ -83,7 +94,14 @@ function rowsOf(groups: readonly ModelGroup[]) {
 
 /** Whether this row is the one in use. */
 function isCurrent(current: ModelCatalogSnapshot['current'], row: { provider: string, model: ModelEntry }) {
-  return current !== null && current.provider === row.provider && current.model === row.model.id
+  if (current === null) return false
+  if (current.model === row.model.id) return true
+  // The host names the selection with its provider attached ('cn:deepseek-…')
+  // while the catalog lists the bare id, or the other way round. A strict
+  // comparison then matches nothing: the trigger falls back to the raw id, the
+  // current model resolves to no row, and the level goes with it.
+  return current.model === row.provider + ':' + row.model.id
+    || row.model.id === current.provider + ':' + current.model
 }
 
 /**
@@ -94,7 +112,7 @@ function isCurrent(current: ModelCatalogSnapshot['current'], row: { provider: st
 export function ModelSeat(props: SeatKit) {
   const { directory, available } = props
   const snapshot = useSnapshot(directory.store)
-  const [open, setOpen] = React.useState<'models' | 'settings' | null>(null)
+  const [open, setOpen] = React.useState<'models' | 'settings' | 'effort' | null>(null)
   const [pending, setPending] = React.useState<string | null>(null)
   const host = React.useRef<HTMLDivElement | null>(null)
 
@@ -119,12 +137,29 @@ export function ModelSeat(props: SeatKit) {
   const current = snapshot.current
   const currentRow = rows.find(row => isCurrent(current, row))
   const label = currentRow?.model.name ?? (current === null ? '选择模型' : current.model)
+  // One reading feeds both the trigger's word and the card's slider: the level
+  // is a property of the model in use, so it comes down with it.
+  const reading = useEffortReading(currentRow?.model ?? null, snapshot.current?.reasoningEffort)
   const [settings, setSettings] = React.useState<MotionSettings>(() => props.settings.read())
+  React.useEffect(() => props.settings.subscribe(setSettings), [props.settings])
 
   const choose = (row: { provider: string, model: ModelEntry }) => {
     if (isCurrent(current, row)) { setOpen(null); return }
     setPending(row.model.id)
     props.select({ provider: row.provider, model: row.model.id }).finally(() => setPending(null))
+  }
+
+  /**
+   * Commit one reasoning level for the model in use. A level named `undefined`
+   * is the model's own default, which the host reads as "no reasoningEffort".
+   */
+  const chooseEffort = (levelId: string | undefined) => {
+    if (current === null) return
+    props.select({
+      provider: current.provider,
+      model: current.model,
+      ...levelId === undefined ? {} : { reasoningEffort: levelId },
+    })
   }
 
   const toggle = (key: keyof MotionSettings) => {
@@ -146,6 +181,23 @@ export function ModelSeat(props: SeatKit) {
       >
         <span className="dsh-smooth-chat-seat-label">{props.resolveText(label)}</span>
       </button>
+      {/* The level is a decision of its own with its own cadence: it gets its
+          own hit area beside the model and its own card (./effort.tsx). */}
+      {settings.effortSlider && <EffortTrigger
+        reading={reading}
+        accent={settings.effortAccent}
+        open={open === 'effort'}
+        press={() => setOpen(open === 'effort' ? null : 'effort')}
+      />}
+      {settings.effortSlider && open === 'effort' && (
+        // Upstream's own card: one slider and nothing else. The marks are the
+        // ones it reads — the class for the sheet's card language, data-open
+        // for the field's playing() — and they live HERE rather than on the
+        // model panel, which must not turn into a fixed-position card.
+        <div className="dsh-claude-effort-popover" role="dialog" data-open="true" aria-label="推理等级">
+          <EffortCard reading={reading} pick={(levelId) => chooseEffort(levelId)} />
+        </div>
+      )}
       {open !== null && (
         <div className="dsh-smooth-chat-panel" role="dialog" aria-label="模型与动效设置">
           <div className="dsh-smooth-chat-panel-tabs" role="tablist">

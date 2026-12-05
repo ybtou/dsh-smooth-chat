@@ -37,6 +37,11 @@ export function install(ctx: HostContext, _ui: Ui) {
       held = slots.register({
         name: MODEL_SEAT,
         locale: LOCALE_NAMESPACE,
+        // LOWER wins the seat and is the one drawn; the host's own model button
+        // stands at 0, and a second single entry at the same priority throws
+        // ("register at a different priority to shadow it"). -1 is what makes
+        // this a replacement rather than a runtime error.
+        priority: -1,
         children: {
           [MODEL_SEAT + '.label']: { kind: 'single', scope: 'session', inline: true },
           [MODEL_SEAT + '.options']: { kind: 'list', scope: 'session' },

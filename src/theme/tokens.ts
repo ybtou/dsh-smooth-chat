@@ -8,6 +8,23 @@
  * and the page box the rail's band is cut from.
  */
 export const MOTION = {
+  // The accent the effort ladder strong rung wears, and its flash. The theme
+  // package resolved these from its palette; here they follow the host own
+  // brand colour, so a theme switch moves them with everything else.
+  '--dsh-claude-apex': 'color-mix(in oklch, var(--dsw-alias-brand-primary, #4d6bfe) 82%, var(--dsw-alias-label-primary, #1a1a1a))',
+  '--dsh-claude-apex-flash': 'color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 52%, var(--dsw-static-neutral-bluish-00, #ffffff))',
+  // The ladder two ends: the accent mixed toward the raised surface (weak)
+  // and toward the label ink (strong). Every rung between is one mix, so the
+  // ladder reads as one ramp that follows the theme.
+  '--dsh-claude-effort-low': 'color-mix(in oklch, var(--dsw-alias-brand-primary, #4d6bfe) 68%, var(--dsw-alias-bg-layer-3, #f2f2f2))',
+  '--dsh-claude-effort-high': 'color-mix(in oklch, var(--dsw-alias-brand-primary, #4d6bfe) 82%, var(--dsw-alias-label-primary, #1a1a1a))',
+  // The level name fading across on a release, and how far it travels.
+  '--dsh-claude-duration-fade': '300ms',
+  '--dsh-claude-distance-nudge': '4px',
+  '--dsh-claude-swap-blur': '3px',
+  // The effort field: one block twinkle, and one stream of light crossing.
+  '--dsh-claude-period-flash': '1450ms',
+  '--dsh-claude-period-flow': '4000ms',
   // Shorter than any feedback: the caret trails each keystroke, and a glide any longer reads as lag.
   '--dsh-claude-duration-instant': '80ms',
   '--dsh-claude-duration-feedback': '120ms',

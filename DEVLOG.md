@@ -2,6 +2,53 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.1 — 2026-12-05
+
+### 推理等级：从主题包原样迁出（回滚重做）
+
+按要求先回滚到 6d19092（0.3.0），把上一轮那几个渐进式的做法全部丢掉，重新按上游的形状移植。这次先读完了 effort 的全部 11 个文件，包括之前没读的 effort-picker.ts（323 行）、matrix.ts（227 行）、matrix-field.ts（211 行）和 slider.ts 的中段。
+
+**结构照上游：等级是独立的一个决定，不是模型卡片里的一页。** 上游给等级自己的 hit area（模型名旁边那个词）和自己的卡片（一张只装滑块的浮层）。这里照做：
+
+- 触发器：模型名右侧一个词，按阶梯染上 accent 的深浅（paintEffortTint）；模型没有声明等级时整个拿掉。
+- 卡片：点那个词打开，只装滑块；`.dsh-claude-effort-popover` + `data-open` 两个标记照搬，因为点阵的 playing() 就是读它们。
+- 模型/动效那张面板不变，两者互不干扰。
+
+### 移植清单（除三处适配外均为原样）
+
+| 文件 | 行数 | 来源 |
+| --- | --- | --- |
+| ladder.ts | 119 | 原样 |
+| tint.ts | 29 | 原样 + enabled 参数接强调色开关 |
+| slider.ts → effort-slider.ts | 635 | 原样 |
+| name-swap.ts | 232 | 原样 |
+| matrix.ts | 227 | 原样 |
+| matrix-field.ts | 211 | 原样（纯数学） |
+| effort-picker.css → effort-slider.css | 350 | 原样，body 印章改成本插件的 |
+
+三处适配：import 路径；窗口计时器（Node 类型下 setTimeout 返回 Timeout）；copy() 换成内联中文（本插件没有 i18n 层）。另外新写两个小件：shared/model-labels.ts（默认/关闭两个词）、shared/page-visibility.ts（pageHidden 与订阅，监听表就是本模块的 Set），并补回 engine/dom 的 buildElement 与 setAttributeIfChanged、shared/motion 的 withoutTransition。
+
+### 补回的契约修正
+
+- 回滚把 0.3.1 的 priority 一起带走了，而宿主的 single slot 在同一 priority 上再注册会 throw —— 不加 priority: -1，座位根本装不上。契约里补上该字段并写清语义（低者渲染）。
+- ModelEntry.reasoning 恢复成宿主的真实形状（嵌套的 { defaultEffort, efforts: [{id, name}] }），不是 0.3.0 那个平铺的 reasoningEfforts。
+- isCurrent 用宽松比较：宿主可能把选择写成 provider:model，目录里是裸 id。
+- 面板订阅设置（subscribe），否则别处改了开关，面板显示旧值、下一次 toggle 又把它写回去。
+
+### 测试抓到的真 bug：一块 token 能让整个座位消失
+
+夹具少了 --dsh-claude-apex 等 token 时，matrix 的 tone() 按设计抛错（"the canvas cannot paint"），而这个 throw 发生在 React 的 effect 里 —— 没有错误边界，整棵树被卸载，模型列表一起没了。真机上 token 表在，但这条路径不该把整个座位带走：挂载与后续 update 都加了 try/catch，失败只报一次并让卡片没有场。
+
+### 规模与验证
+
+源文件 136 个；lib/client.js 320418 bytes。typecheck 通过；npm test 14/14；npm run test:dom **56/56** 连跑三次稳定（新增 5 例：模型名旁的等级词、点它开的是自己的卡片而不是模型列表、顶档点亮 apex 并建出 field canvas、Home 提交最弱档、关掉开关后词与卡片一起消失）；零引用导出 0。
+
+### 量过但没做
+
+- 点阵的**帧**在夹具里不跑：headless 页面报 visibilityState hidden，而 matrix 的契约就是"页面不在屏上不跑帧"。所以用例断言的是 canvas 被建出来且尺寸正确，不是"画上了像素"——后者要真机看。
+- 上游的悬停开卡（AUTO_POPOVER_ALL）与 positionAnchoredPopover 的锚定没有移植：本插件是点击开、相对 seat 绝对定位（seat 已是定位上下文，跟着输入框走，不需要测量）。
+- effort-picker.ts 本身的 323 行没有整体移植：它做的是"把按钮塞进 seat box、管理 popover 生命周期、向 scheduler 注册 measure/sync/reposition"。本插件没有那套 scheduler 与 popover 注册表，等价职责由 seat.tsx 的 React 渲染与 effort.tsx 的两个组件承担，逐个功能对照过（开/关/定位/持有/清理）。
+
 ## 0.3.0 — 2026-12-05
 
 ### 输入框的模型位，和它后面的动效设置

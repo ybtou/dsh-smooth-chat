@@ -63,4 +63,5 @@ export function subscribeMotion(listener: (next: MotionSettings) => void) {
 export const motionSettingsKit = {
   read: readMotion,
   write: writeMotion,
+  subscribe: subscribeMotion,
 }

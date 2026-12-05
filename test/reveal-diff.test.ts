@@ -11,6 +11,22 @@ const snapshot = (length: number, entries: RevealTextEntry[]) => ({ length, entr
 const NODE_A = {}
 const NODE_B = {}
 
+/**
+ * The alignment table is (old + 1) x (new + 1) Uint16 cells, so its size is the
+ * product of two lengths. On a long answer a mid-text rewrite of a few thousand
+ * characters would allocate millions of cells and walk them in one task, which
+ * is the pause a reader hears as the stream stopping. The budget is checked
+ * before a cell exists, and the answer is 'no alignment' rather than a guess.
+ */
+test('a rewrite too large to align is refused before the table is allocated', () => {
+  const oldText = 'a'.repeat(3000)
+  const newText = 'b'.repeat(3000)
+  // 3001 x 3001 cells: past the budget, so null without allocating 9 megacells.
+  assert.equal(matchedCharacters(oldText, newText), null)
+  // A small rewrite still aligns: the bound must not disable the feature.
+  assert.notEqual(matchedCharacters('abc', 'abd'), null)
+})
+
 test('an append leaves the whole old text as the prefix', () => {
   const previous = snapshot(3, [entry(NODE_A, 0, 'abc')])
   const entries = [entry(NODE_A, 0, 'abc'), entry(NODE_B, 3, 'de')]

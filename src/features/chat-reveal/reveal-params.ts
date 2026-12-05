@@ -105,6 +105,7 @@ export function createRevealState(): RevealState {
     yieldUntil: 0,
     cancelPaintFrame: null,
     skips: { yielded: 0, firstSight: 0, burst: 0, rewrite: 0, noRanges: 0, noAlign: 0, tooMany: 0 },
+    stats: { chars: 0, maxBatch: 0, scanMs: 0, maxScanMs: 0, over4ms: 0 },
     baselinePending: false,
   }
 }
@@ -140,6 +141,24 @@ export interface RevealState {
   yieldUntil: number
   /** Cancels the queued paint frame; null when none. */
   cancelPaintFrame: (() => void) | null
+  /**
+   * What a batch cost, counted where the scan runs. A reader reporting that the
+   * output 'pauses' is describing a task that held the main thread; without
+   * these numbers the only way to find it is to guess, and a guess here costs
+   * a release.
+   */
+  stats: {
+    /** Characters queued for a fade, over the whole stream. */
+    chars: number
+    /** The most characters one batch queued: a batch that rewrote a paragraph at once. */
+    maxBatch: number
+    /** Total time inside the scan, in ms. */
+    scanMs: number
+    /** The longest single scan, in ms: past a frame's budget it is a visible pause. */
+    maxScanMs: number
+    /** Scans that took longer than 4ms, which is a quarter of a 60Hz frame. */
+    over4ms: number
+  }
   /**
    * Why a batch drew nothing, counted where the scan decides it. Two reasons
    * cover every case a reader would call 'the text just appeared': the engine

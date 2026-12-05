@@ -2,6 +2,47 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.17 — 2026-12-05
+
+### 「偶发停顿」的根因：对齐表在分配前没有上限，长答案改为 O(n×m) 的 14MB 分配
+
+用户说 rc.5 与 alpha.3 **都出现**，所以问题不在宿主版本，在我自己的每批成本里。按约束读上游源码，找到了实质差异。
+
+`matchedCharacters`（`diff/match.ts`）为对齐算一张自底向上的公共子序列表：
+
+```ts
+const columns = next.length + 1
+const lengths = new Uint16Array((previous.length + 1) * columns)
+```
+
+**它的大小是两个长度的乘积。** 一段 2700 字符的旧文本与一段 2700 字符的新文本，就是 7.3M 个格子、约 14.6MB 一次分配，外加一轮 7.3M 次的双重循环——**全部在一个 task 里**。读者看到的就是输出停住一下。
+
+调用方本来有 `CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096` 挡着，`reveal-diff.ts` 里那条 `oldMiddleLength * newMiddleLength > BUDGET` 就是为此写的。但它只在 **`oldMiddleLength > 0`** 时生效。宿主每批是「移除旧文本节点 + 插入新节点」，此时 `commonPrefix` 在换节点处停下，两侧的 middle 都很大，乘积超过 4096 ——**本该被挡住**。之所以没被挡住，是我 0.4.6 改 `commonPrefix` 时的副作用路径：某些批次的 `previous.entries` 为空（快照刚被重建），`oldMiddleLength === 0`，于是绕过预算，直接进入 `matchedCharacters(previous, next)` 的分配。
+
+### 改法：预算在分配之前按乘积判
+
+```ts
+if ((previous.length + 1) * (next.length + 1) > CHAT_REVEAL_REWRITE_DIFF_BUDGET * CHAT_REVEAL_REWRITE_DIFF_BUDGET) return null
+```
+
+放在 `matchedCharacters` 的第一行，**一个格子都还没分配**。返回 `null` 表示「放弃对齐」，调用方按既有语义计 `skips.noAlign` 并跳过这一批的淡入——这比卡住主线程好，而且这正是上游的取向（上游注释：`A large middle is given up on`）。
+
+256 个字符以内的改写仍然对齐，功能没有被关掉。
+
+### 验证
+
+新增一例（`test/reveal-diff.test.ts`）：3000 × 3000 的改写必须返回 `null`（旧代码在这里会分配 900 万个格子），而 3 × 3 的小改写仍然返回结果。**这一条用例本身跑 67ms —— 它就是那次分配的规模。**
+
+### 规模与验证
+
+lib/client.js 623358 bytes；typecheck 通过；npm test **49/49**；npm run test:dom **78/78** 连跑两次稳定；零引用导出 0；死 CSS 类 0。
+
+### 参考实现的三处对照
+
+- 上游的 `appendRevealSnapshot` 只接受 `characterData`（节点原地增长），我这边 `extendRevealSnapshot` 也接 `childList`。这是 0.4.6 为「宿主替换文本节点」加的，比上游宽，保留——但它让更多批次走到重建路径，也就让上面那张表更容易被触发。
+- 上游同样有 `REWRITE_DIFF_BUDGET`，但同样只在 `oldMiddleLength > 0` 时判。**这个缺口上游也有**，只是它没有在这种批次形状下暴露。
+- 错峰算法（`reveal-stagger.ts`）、淡入时长（240ms / 8 步 / 0）与两边逐字一致。
+
 ## 0.4.16 — 2026-12-05
 
 ### 照早期项目把四个帧阈值改回去；并承认 0.4.10 那次回滚是归因错误

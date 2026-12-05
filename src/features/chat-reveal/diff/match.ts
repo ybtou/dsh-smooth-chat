@@ -1,4 +1,4 @@
-import { CHAT_REVEAL_LOCAL_REWRITE_LIMIT } from '../reveal-params'
+import { CHAT_REVEAL_LOCAL_REWRITE_LIMIT, CHAT_REVEAL_REWRITE_DIFF_BUDGET } from '../reveal-params'
 
 /** A stretch of the batch's text, in offsets of the whole answer. */
 export interface RevealRange {
@@ -15,6 +15,14 @@ export interface RevealRange {
  *     marker: nothing matched, or more than the local limit did not.
  */
 export function matchedCharacters(previous: string, next: string): Uint8Array | null {
+  // The table is (previous + 1) x (next + 1) Uint16 entries, so its size is the
+  // product of the two lengths. On a long answer a rewrite of a few thousand
+  // characters is millions of entries, allocated and walked in one task: that is
+  // the pause a reader hears as the stream stopping. The callers already refuse
+  // a middle past CHAT_REVEAL_REWRITE_DIFF_BUDGET, but that product only bounds
+  // the middles, not this allocation; the same budget is checked here, before a
+  // cell is allocated.
+  if ((previous.length + 1) * (next.length + 1) > CHAT_REVEAL_REWRITE_DIFF_BUDGET * CHAT_REVEAL_REWRITE_DIFF_BUDGET) return null
   const matched = new Uint8Array(next.length)
   // A bottom-up common-subsequence length table, walked back to decide which
   // new characters match the old text.

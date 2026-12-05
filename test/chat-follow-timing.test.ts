@@ -6,25 +6,24 @@ import {
   GLIDE_MAX_CARRY_PX,
   GLIDE_MAX_MS,
   GLIDE_MIN_MS,
-  GLIDE_NOMINAL_PX,
+  GLIDE_PACE_CEILING_PX_PER_MS,
   GLIDE_WIDE_CARRY_PX,
 } from '../src/features/chat-follow/slide/params.ts'
 
 /**
- * The follow's one invariant: the distance a slide is started from must be the
- * distance the host's write took away.
+ * What the follow promises.
  *
- * `startSlide` puts the column back down by `min(GLIDE_MAX_CARRY_PX, carried + wrote)`
- * and slides it to rest. If that sum exceeds the cap while `wrote` is under it,
- * the excess is paid in the frame the write lands, in the wrong direction: the
- * column is drawn below its place and then slides up past it.
+ * A slide is timed to the pace the answer arrives at, not to a pace of its own:
+ * the gap between two writes is the time this slide has before the next one, so
+ * a faster answer bounds the slide at once and a slower one lets it settle. It is
+ * also bounded by the pace a reader can follow, so a table row landing 172px
+ * takes the time that distance needs instead of being rushed through the same
+ * short slide a word gets.
  *
- * Two things keep that from happening, and both are what a reader feels as
- * smoothness. The cap has to cover a table row, because a row is what a summary
- * lands in one piece — a cap of a few dozen pixels puts the rest of every row on
- * the host's own write, which is the column jumping up by that much in one frame.
- * And the slide has to run at a fixed speed, so a long distance takes longer
- * rather than being rushed through a short duration.
+ * The other half is the carried distance: the slide draws the column back down
+ * by what the host's write took away. A cap below a table row puts the rest of
+ * every row on the host's own write, which is the column jumping up by that much
+ * in one frame.
  */
 
 /** A slide as `startSlide` leaves it: the distance it started from and its clock. */
@@ -40,65 +39,81 @@ const onNextPiece = (from: number, duration: number, gap: number, wrote: number)
   return { carried, started, backwards: wrote - started }
 }
 
-/** The slide's speed, in pixels per millisecond. */
-const speed = GLIDE_NOMINAL_PX / GLIDE_LONGEST_MS
-
-test('a slide runs at one speed, so its duration follows its distance', () => {
-  for (const distance of [4, 24, 96, 172]) {
-    const duration = slideDuration(distance)
-    const expected = Math.max(GLIDE_MIN_MS, Math.min(GLIDE_MAX_MS, Math.abs(distance) / speed))
-    assert.equal(duration, expected, `${distance}px took ${duration}ms`)
-  }
-  // A table row is about four times the nominal distance, and it takes four
-  // times as long rather than being rushed through the same duration.
-  assert.ok(slideDuration(172) > slideDuration(24) * 3)
-})
-
-test('the longest frame of any slide is the same whatever lands', () => {
-  // One 60Hz frame of travel, at the slide's speed, for each distance the bounds
-  // allow. This is the property a curve cannot give: its first frame is a
-  // multiple of this.
-  const frame = 16.7
-  for (const distance of [4, 24, 96, 172, 320]) {
-    const perFrame = Math.min(speed * frame, distance)
-    assert.ok(perFrame <= speed * frame + 0.001, `${distance}px moved ${perFrame}px in a frame`)
+test('a slide is timed to the pace the answer arrives at', () => {
+  // A slow answer lets the slide settle inside its own gap; a fast one is
+  // bounded by the shortest slide a cut would not be.
+  assert.equal(slideDuration(4, 16), GLIDE_MIN_MS, 'a fast trickle is bounded at once')
+  assert.equal(slideDuration(4, 200), 200, 'a slow answer gives the slide its own gap')
+  // Never outside the bounds, whatever the gap.
+  for (const gap of [0, 1, 16, 90, 400, 5000]) {
+    const duration = slideDuration(24, gap)
+    assert.ok(duration >= GLIDE_MIN_MS && duration <= GLIDE_MAX_MS, 'a ' + gap + 'ms gap gave ' + duration + 'ms')
   }
 })
 
-test('a table row lands whole on the wide stretch, and is cut on the ordinary one', () => {
-  // A table row landing 172px while a slide from an earlier piece still owes
-  // some: the sum is over the ordinary cap, so the row would be cut and the
-  // rest would land in one frame. It is the case a table summary produces on
-  // every row.
-  const duration = slideDuration(172)
-  const { carried, backwards } = onNextPiece(172, duration, 16, 172)
-  assert.ok(carried > 150, 'the earlier slide still owes ' + carried + 'px')
-  // The ordinary cap cuts it: the host's own write pays the rest in one frame.
-  assert.ok(backwards < -100, 'expected the row to be cut, got ' + backwards)
-
-  // The wide stretch carries the whole sum, so nothing lands as a jump.
-  const owed = carried + 172
-  assert.ok(owed < GLIDE_WIDE_CARRY_PX, 'the wide cap must cover a row on top of what is owed')
-  assert.equal(Math.min(GLIDE_WIDE_CARRY_PX, owed), owed, 'nothing of it is cut')
+test('a slower answer never gets a shorter slide', () => {
+  let previous = 0
+  for (const gap of [16, 32, 64, 128, 256]) {
+    const duration = slideDuration(24, gap)
+    assert.ok(duration >= previous, 'a ' + gap + 'ms gap gave ' + duration + 'ms, shorter than the one before')
+    previous = duration
+  }
 })
-test('a cap too small for the piece is what a jump looks like', () => {
-  // The cap the engine shipped with: 32px against a 172px row. The rest lands
-  // on the host's own write, in one frame.
-  const carried = slideCarried(run(32, slideDuration(32), 0), 16)
-  const started = Math.min(32, carried + 172)
+
+test('a long distance is never rushed: the pace ceiling bounds the speed', () => {
+  // A table row is about 172px. Even with a 16ms gap it gets the longest
+  // slide, not the gap: distance decides the time once it is the larger of
+  // the two.
+  const row = slideDuration(172, 16)
+  assert.equal(row, GLIDE_MAX_MS, 'the row takes the longest slide, got ' + row)
+  // The ceiling and the upper bound are two clamps on the same number, so the
+  // effective speed can sit a little above the ceiling when MAX_MS binds first.
+  // What must hold is that it never doubles it: a row is not a burst.
+  const speed = 172 / row
+  assert.ok(speed <= GLIDE_PACE_CEILING_PX_PER_MS * 1.1, 'a row ran at ' + speed + ' px/ms')
+  // A word keeps the short slide: only the distance changes the time.
+  assert.ok(slideDuration(4, 16) < row, 'a word must not take the whole slide')
+})
+test('the carried cap covers a table row, so nothing of it lands as a jump', () => {
+  // A row landing with nothing owed: the whole row is drawn back down.
+  const { backwards } = onNextPiece(0, slideDuration(172, 16), 16, 172)
+  assert.ok(Math.abs(backwards) < 0.5, 'a 172px row reversed the column by ' + backwards + 'px')
+  assert.ok(GLIDE_MAX_CARRY_PX >= 172, 'the cap must cover a row')
+})
+
+test('a cap below the row is what a jump looks like', () => {
+  // The cap the engine shipped with for a while: 32px against a 172px row.
+  const cap = 32
+  const carried = slideCarried(run(cap, slideDuration(cap, 16), 0), 16)
+  const started = Math.min(cap, carried + 172)
   const backwards = 172 - started
-  assert.ok(backwards > 100, `expected most of the row to land at once, got ${backwards}px left over`)
+  assert.ok(backwards > 100, 'expected most of the row to land at once, got ' + backwards + 'px left over')
 })
 
-test('a slide carries the linear share of its distance, not a curve share', () => {
-  const carried = slideCarried(run(100, 200, 0), 100)
-  assert.equal(carried, 50, 'half the time is half the distance')
-  assert.equal(slideCarried(run(100, 200, 0), 0), 100, 'nothing has run yet')
-  assert.equal(slideCarried(run(100, 200, 0), 200), 0, 'it has finished')
+test('a wide arrival is slid on the wide stretch rather than cut', () => {
+  // An answer filling its first screens, or a table laid out in one piece: the
+  // write is wider than an ordinary slide answers.
+  const wide = 500
+  assert.ok(Math.min(GLIDE_MAX_CARRY_PX, wide) < wide, 'the ordinary cap cuts it')
+  assert.equal(Math.min(GLIDE_WIDE_CARRY_PX, wide), wide, 'the wide stretch carries it whole')
 })
 
-test('the bounds keep a slide from being a cut or an endless glide', () => {
-  assert.equal(slideDuration(1), GLIDE_MIN_MS, 'a pixel still takes a few frames')
-  assert.equal(slideDuration(10000), GLIDE_MAX_MS, 'a huge distance is bounded')
-  assert.ok(GLIDE_MAX_CARRY_PX >= 172, 'the cap must cover a table row')
+test('the carried distance falls to nothing over the slide, on its own curve', () => {
+  const whole = 100
+  assert.equal(slideCarried(run(whole, 200, 0), 0), whole, 'nothing has run yet')
+  assert.equal(slideCarried(run(whole, 200, 0), 200), 0, 'it has finished')
+  // Monotonic, and never more than it started with: a curve that overshot would
+  // draw the column past its place.
+  let previous = whole
+  for (const at of [20, 50, 100, 150]) {
+    const carried = slideCarried(run(whole, 200, 0), at)
+    assert.ok(carried <= previous + 0.001, 'the distance grew from ' + previous + ' to ' + carried)
+    assert.ok(carried >= -0.001, 'the distance went negative: ' + carried)
+    previous = carried
+  }
+})
+
+test('the token duration is the ceiling a slide settles into', () => {
+  assert.ok(GLIDE_LONGEST_MS >= GLIDE_MIN_MS, 'the token must allow the shortest slide')
+  assert.equal(slideDuration(4, 0), GLIDE_LONGEST_MS, 'no gap measured yet takes the token duration')
 })

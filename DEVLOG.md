@@ -2,6 +2,58 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.20 — 2026-12-06
+
+### 滑行改回「跟随模型输出速度」——0.4.19 照的是早期项目的旧方案
+
+用户指出：总结输出的平滑滚动不该是匀速，应该跟随模型输出的速度。
+
+核对早期项目**当前的源码**（不是它的 DEVLOG 叙事）：
+
+```ts
+export function slideDuration(distance: number, grewEvery: number): number {
+  const byGap = grewEvery === 0 ? GLIDE_LONGEST_MS : grewEvery
+  const byPace = Math.abs(distance) / GLIDE_PACE_CEILING_PX_PER_MS
+  return Math.max(GLIDE_MIN_MS, Math.min(GLIDE_MAX_MS, Math.max(byGap, byPace)))
+}
+```
+
+它的注释写得很直接：「**The pace is read from the writes themselves, distance over the time since the previous one, so the column keeps up with the answer instead of outrunning it**」。
+
+也就是说早期项目在 0.1.3 改成匀速之后，**后来又改回了按到达节奏定时长**，并且加了速度上限。我 0.4.19 照的是它 0.1.3 那一节的叙述，把已经被它自己推翻的方案搬了过来。
+
+### 恢复的内容
+
+| 项 | 0.4.19（错） | 现在（照当前源码） |
+| --- | --- | --- |
+| 时长 | 按距离定速 `|d|/96×240` | **`max(gap, |d|/0.5)` 再夹在 [90, 320]** |
+| 缓动 | `linear` | **`--dsh-claude-ease-roll`** |
+| `GLIDE_GAP_SHARE` | 删掉 | **0.4**（到达节奏的平滑系数） |
+| `GLIDE_PACE_CEILING_PX_PER_MS` | 删掉 | **0.5**（速度上限） |
+| `GLIDE_NOMINAL_PX` | 96 | 删掉 |
+
+保留 0.4.19 里正确的两条：`GLIDE_MAX_CARRY_PX = 320`（32 会让表格行 140px 直接落地）、宽写入分档（1200 / 640）。这两条才是表格跳动的解药，与「匀速还是跟随节奏」无关。
+
+### 为什么两条都要
+
+- **跟随到达节奏**：文字几个像素一次地来，滑动就跟着这个节奏走；模型慢下来，滑动也慢下来。匀速会与细碎的到达「抢跑」，变成一顿一顿。
+- **速度上限**：表格一行 172px 一次落下，如果只按节奏（16ms）给它时长，它会在 16ms 里冲完。上限把它压到 320ms，速度 0.54px/ms。
+
+### 测试
+
+`test/chat-follow-timing.test.ts` 重写为 9 例，钉住真实不变量：
+
+- 时长跟随到达间隔（16ms 给最短 90ms，200ms 给 200ms），且永不越界；
+- 更慢的到达永远不得到更短的滑动（单调性）；
+- 长距离不被抢跑：表格行拿到最长 320ms，速度不超过上限的 1.1 倍（`MAX_MS` 先夹时会略超，这是参考实现本身的行为）；
+- 承载上限覆盖表格行；32px 旧上限的回归证明；宽档覆盖宽写入；
+- `slideCarried` 沿曲线单调下降到 0，不过冲；
+- 没有测量到间隔时用令牌时长。
+
+### 规模与验证
+
+lib/client.js 623727 bytes；typecheck 通过；npm test **51/51**；npm run test:dom **78/78** 连跑两次稳定；零引用导出 0；死 CSS 类 0。
+
 ## 0.4.19 — 2026-12-06
 
 ### 照早期项目把滑行改成定速 + 线性 + 分档承载——表格总结的跳动

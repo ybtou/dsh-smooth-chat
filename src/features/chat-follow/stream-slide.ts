@@ -8,6 +8,7 @@ import { createHoldMark } from './slide/hold'
 import {
   FOLLOW_RUNNING_SELECTOR,
   GLIDE_MAX_CARRY_PX,
+  GLIDE_GAP_SHARE,
   GLIDE_MAX_WRITE_PX,
   GLIDE_SETTLE_CARRY_PX,
   GLIDE_SETTLE_MS,
@@ -71,6 +72,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * that follows is the host's own baseline for it rather than a growth.
    */
   let resyncPending = false
+  /** When the last growth arrived, and the smoothed gap before it: the pace a slide is timed to. */
+  let grewAt = 0
+  let grewEvery = 0
 
   /**
    * The live turn's own row and thinking rows, kept current by the bus (D40):
@@ -188,7 +192,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) counters.push(pinned)
     for (const header of stuckThinkHeaders(flow, scroller, openThinkRows.all())) counters.push(header)
-    slide.start(flow, counters, from, duration > 0 ? duration : slideDuration(from))
+    slide.start(flow, counters, from, duration > 0 ? duration : slideDuration(from, grewEvery))
   }
 
   /**
@@ -337,6 +341,19 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       startSlide(flow, scroller, moved, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_SLIDE_MS)
       return
     }
+    // The gap between arrivals is the pace a slide is timed to, so the column
+    // moves at the speed the answer arrives at instead of a pace of its own: a
+    // faster arrival bounds the slide at once, a slower one eases toward its
+    // own. A slide that outlives the gap is still moving when the next piece
+    // lands, and restarts from a distance it had not paid back.
+    if (moved > 0) {
+      const at = performance.now()
+      if (grewAt > 0) {
+        const gap = at - grewAt
+        grewEvery = grewEvery === 0 ? gap : Math.min(gap, grewEvery * (1 - GLIDE_GAP_SHARE) + gap * GLIDE_GAP_SHARE)
+      }
+      grewAt = at
+    }
     if (!slideWanted(flow, moved)) return
     tally.slides += 1
     startSlide(flow, scroller, moved)
@@ -355,6 +372,8 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       slide.stop()
       streamEndedAt = Number.NEGATIVE_INFINITY
       resyncPending = false
+      grewAt = 0
+      grewEvery = 0
       runningRows.release()
       openThinkRows.release()
       runningMarks.release()

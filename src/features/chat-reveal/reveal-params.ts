@@ -21,17 +21,17 @@ export const CHAT_REVEAL_FIRST_SIGHT_LIMIT = 200
  * frame and 1.4 s at 100 ms — text sitting faint long after it arrived, which
  * reads as the stream stalling.
  */
-export const CHAT_REVEAL_FRAME_GAP_MS = 40
+export const CHAT_REVEAL_FRAME_GAP_MS = 120
 /** A normal frame at 60 Hz; the compensation subtracts it from the blank so segments continue where they were. */
 export const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
-/** A frame gap longer than this counts as slow: under 20 fps the fade's steps sit for tens of milliseconds each. */
-export const CHAT_REVEAL_SLOW_FRAME_MS = 50
-/** This many slow frames in a row before the engine gives way; one long task must not switch the fade off. */
-export const CHAT_REVEAL_SLOW_FRAME_RUN = 4
+/** A frame gap longer than this counts as slow: under 8 fps the fade's steps sit for tens of milliseconds each. */
+export const CHAT_REVEAL_SLOW_FRAME_MS = 120
+/** This many slow frames in a row before the engine gives way; a busy page is not a reason to switch the fade off. */
+export const CHAT_REVEAL_SLOW_FRAME_RUN = 6
 /** A gap this long is a hidden page (rAF stopped), not a busy main thread. */
 export const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
 /** How long after giving way new characters are let through at full strength. */
-export const CHAT_REVEAL_YIELD_MS = 3000
+export const CHAT_REVEAL_YIELD_MS = 1500
 /** The most characters the rewritten middle may hold and still be diffed; beyond it the whole block was rewritten. */
 export const CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096
 /**
@@ -91,6 +91,7 @@ export function createRevealState(): RevealState {
     slowFrames: 0,
     yieldUntil: 0,
     cancelPaintFrame: null,
+    skips: { yielded: 0, firstSight: 0 },
     baselinePending: false,
   }
 }
@@ -119,4 +120,12 @@ export interface RevealState {
   yieldUntil: number
   /** Cancels the queued paint frame; null when none. */
   cancelPaintFrame: (() => void) | null
+  /**
+   * Why a batch drew nothing, counted where the scan decides it. Two reasons
+   * cover every case a reader would call 'the text just appeared': the engine
+   * gave way to a busy main thread, and a container it had no snapshot for
+   * (a row the host remounted, or history). A report of 'no fade' without
+   * these numbers is a guess.
+   */
+  skips: { yielded: number, firstSight: number }
 }

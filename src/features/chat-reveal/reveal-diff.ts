@@ -126,7 +126,10 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // switch, a page of history mounting) counts as history too. Only one
       // that appeared after install without much text — a new answer — has its
       // opening characters counted as new.
-      if (previous === undefined && (state.historyContainers.has(container) || length > CHAT_REVEAL_FIRST_SIGHT_LIMIT)) continue
+      if (previous === undefined && (state.historyContainers.has(container) || length > CHAT_REVEAL_FIRST_SIGHT_LIMIT)) {
+        state.skips.firstSight += 1
+        continue
+      }
 
       // This batch's two stable stretches: segments inside the common prefix
       // keep their place, ones inside the common suffix move as a whole, and
@@ -165,7 +168,10 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
         state.liveRuns.length = kept
       }
 
-      if (yielding) continue
+      if (yielding) {
+        state.skips.yielded += 1
+        continue
+      }
 
       // The reader just folded or unfolded something: this change came from
       // that reflow, not from the model emitting characters.

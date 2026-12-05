@@ -2,6 +2,43 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.10 — 2026-12-05
+
+### 回滚 0.4.8 的慢帧阈值；引擎改为自己报告「为什么不淡入」
+
+用户在 0.2.3-alpha.3 上报「停顿后再输出」。时间线上，这是 0.4.8 改完慢帧阈值之后出现的第一个新症状，所以先回滚那组值：`120 / 120 / 6 / 1500`。
+
+0.4.8 是照上游源码改的（`40 / 50 / 4 / 3000`），逻辑上说得通，但**用户机器上换来的是更频繁、更长的放弃淡入**。§6 说上游做法优先，但上游跑在另一台机器上；用户实测优先于参考实现。测试改成钉住实际在用的值，并在注释里写清为什么不是上游那组。
+
+### 0.2.3-alpha.3 的核对
+
+拉了 `@deepseek-ai/dsh-client-ui-chat@0.2.3-alpha.3` 与 rc.5 逐个标记对：
+
+| 标记 | a3 | rc.5 |
+| --- | --- | --- |
+| `data-streaming` | 4 | 4 |
+| `data-chat-flow` | 51 | 29 |
+| `data-chat-flow-kind` | 43 | 24 |
+| `data-disclosure-row` | 4 | **0** |
+| `data-chat-following-tail` | 2 | 3 |
+
+渲染 API 计数完全一致（`startTransition` 3/3、`requestAnimationFrame` 13/13、`ResizeObserver` 6/6）。**唯一的实质差异是 `data-disclosure-row`：alpha.3 新增了 DisclosureRow，rc.5 没有。** 我的折叠逻辑里有这个选择器——在 rc.5 上它永不匹配，在 alpha.3 上会匹配到更多东西。这是「alpha.3 特有」的下一个怀疑对象。
+
+`data-current-subcall` 不在 chat 包里（在 `dsh-client-ui-tool` 里），两边 chat 包都是 0。
+
+### 让引擎自己报数
+
+`window.__dshSmoothChatReveal` 原来只有 `batches` / `overloaded`，回答不了「为什么没淡入」。加两个计数，在扫描真正决定跳过的两处自增：
+
+- `skips.yielded` —— 主线程忙，引擎放弃淡入；
+- `skips.firstSight` —— 这个容器没有快照（宿主把它重挂了，或者是历史）。
+
+这两条覆盖了读者会称为「文字直接蹦出来」的全部情形。下一轮的报告会是数字，不是猜测。
+
+### 规模与验证
+
+lib/client.js 621745 bytes；typecheck 通过；npm test 29/29；npm run test:dom 77/77；零引用导出 0。
+
 ## 0.4.9 — 2026-12-05
 
 ### 回归：我把 `chat-anchor` 无条件开启了，它每次增长都跳一次位置

@@ -172,7 +172,7 @@ export function createChatRevealEngine() {
   // gaining or losing data-streaming.
   /** When the last batch was read: the gap to the next one says how busy the main thread was. */
   /** What this engine saw, for the debug panel and for a reader chasing a missing fade. */
-  const tally = { batches: 0, overloaded: 0 }
+  const tally = { batches: 0, overloaded: 0, skips: state.skips }
   ;(globalThis as { __dshSmoothChatReveal?: typeof tally }).__dshSmoothChatReveal = tally
   const onRecords = (records: MutationRecord[]) => {
     tally.batches += 1

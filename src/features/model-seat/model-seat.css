@@ -17,6 +17,12 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-trigger {
   border: 0;
   border-radius: 6px;
   background: transparent;
+  /* The seat sits in the composer's toolbar, whose inherited size is the message
+     text's. The host's own model button is a secondary control and reads smaller,
+     so the size is stated here rather than inherited. */
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
   color: inherit;
   font: inherit;
   line-height: inherit;
@@ -216,6 +222,9 @@ body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-level {
   align-items: center;
   max-width: 8rem;
   padding: 2px 8px 2px 4px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
   border: 0;
   border-radius: 6px;
   background: transparent;

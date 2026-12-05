@@ -6,8 +6,8 @@
      from the plugin token sheet; the field treats an unpaintable token as a
      broken chain and refuses to paint rather than guessing a colour. */
   body {
-    --dsh-claude-apex: #4d6bfe;
-    --dsh-claude-apex-flash: #8fa8ff;
+    --dsh-claude-apex: color-mix(in oklch, var(--dsh-smooth-chat-fixture-brand, #4d6bfe) 82%, #1a1a1a);
+    --dsh-claude-apex-flash: color-mix(in srgb, var(--dsh-smooth-chat-fixture-brand, #4d6bfe) 52%, #ffffff);
     --dsh-claude-effort-low: #9db4ff;
     --dsh-claude-effort-high: #2f4fd6;
     --dsh-claude-period-flash: 1450ms;

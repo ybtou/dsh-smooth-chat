@@ -2,6 +2,39 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.2 — 2026-12-05
+
+### 三个真机问题，三个不同的根因
+
+**① 点阵空白，控制台报 "the reasoning field could not be built"。**
+
+matrix 的 tone() 从 getComputedStyle 读 `--dsh-claude-apex`，拿到的是**声明文本**，而它写的是 `color-mix(in oklch, var(--dsw-alias-brand-primary) 82%, ...)`。canvas 的 fillStyle 不认识 var()（那是样式表的东西，不是颜色），于是静默失败、resolveColour 返回 null、tone() 按设计抛错 —— 场没建起来。
+
+上游能跑，是因为它的 tokens.json 在构建期就把变量展开成了具体颜色；本插件的 token 表是运行时字符串，含 var() 与 color-mix()。
+
+修在 resolveColour：值里出现 var( 或 color-mix( 时，先让样式引擎算一遍 —— 把值挂到一个隐藏元素上，读它实际得到的 color，再用 canvas 画那个结果。这是本插件自己的模块，上游 matrix 一行没动。
+
+夹具的 token 同时改成真实形态（含 var() 与 color-mix()），否则这条路径测不到：解析失败时 apex 不会亮，用例会挂。
+
+**② 切换不了模型，且没有任何提示。**
+
+宿主拒绝一次选择有两种形态：同步抛（会话没有 scope、是受址子代理）或异步回 `{ ok: false, error }`。我两种都没接住 —— 前者让 .finally 不执行、异常冒进 React 事件处理器，后者被直接丢掉。所以点了行什么也不发生。
+
+改成：包一层 Promise、接住两种失败、把 code 与 message 显示在列表下方。等级提交同样处理。
+
+**③ 触发器字号不对。**
+
+座位在输入区工具栏里，font: inherit 继承到的是消息正文的字号，比宿主自己的模型按钮大一圈。改成显式 13px（字体族与行高显式给出，不再继承）。等级词同样。
+
+### 规模与验证
+
+lib/client.js 量级不变（三处都是一行到十几行）；typecheck 通过；npm test 14/14；npm run test:dom 56/56，夹具 token 换成含 var() 的真实形态后仍全绿 —— 这同时证明 paintable 那条路径生效（若解析失败，apex 不会亮，用例会挂）；零引用导出 0。
+
+### 量过但没做
+
+- 点阵的帧仍然只能真机验证：headless 页面报 visibilityState hidden，而 matrix 的契约就是「页面不在屏上不跑帧」。
+- 没有给 resolveColour 加单独的单测：它依赖 canvas 与样式引擎，只能进 DOM 用例；现在这条路径由 seat.html 的 token 间接覆盖。
+
 ## 0.3.1 — 2026-12-05
 
 ### 推理等级：从主题包原样迁出（回滚重做）

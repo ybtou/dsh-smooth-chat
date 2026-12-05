@@ -31,11 +31,36 @@ function paint(value: string, context: CanvasRenderingContext2D) {
   return alpha === 0 ? null : { red, green, blue, alpha: alpha / 255 }
 }
 
+/**
+ * Resolve a value the canvas cannot paint on its own.
+ *
+ * A custom property hands back its declared text, and that text may name
+ * `var()` or `color-mix()` — both are resolved by the style engine, not by
+ * `fillStyle`, which silently keeps its previous value for them. Painting such
+ * a value needs the engine to compute it first, so the value is worn by a
+ * throwaway element and read back as the colour that element actually took.
+ * A value that is already a colour goes straight through: this is not on the
+ * per-frame path, but it is on every palette read.
+ *
+ * @param value - the declared text, as a custom property returns it.
+ * @returns a colour the canvas can paint.
+ */
+function paintable(value: string): string {
+  if (!value.includes('var(') && !value.includes('color-mix(')) return value
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  probe.style.color = value
+  document.body.appendChild(probe)
+  const resolved = getComputedStyle(probe).color
+  probe.remove()
+  return resolved === '' ? value : resolved
+}
+
 /** Clear to transparent first: invalid values leave `fillStyle` unchanged and must return null, not stale colour. */
 export function resolveColour(value: string): PaintedColour | null {
   const known = painted.get(value)
   if (known !== undefined) return known
-  const result = paint(value, scratchContext())
+  const result = paint(paintable(value), scratchContext())
   if (painted.size >= PAINT_LIMIT) painted.clear()
   painted.set(value, result)
   return result

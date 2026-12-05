@@ -114,6 +114,8 @@ export function ModelSeat(props: SeatKit) {
   const snapshot = useSnapshot(directory.store)
   const [open, setOpen] = React.useState<'models' | 'settings' | 'effort' | null>(null)
   const [pending, setPending] = React.useState<string | null>(null)
+  /** What the host said when a selection was refused, for the list to show. */
+  const [failure, setFailure] = React.useState<string | null>(null)
   const host = React.useRef<HTMLDivElement | null>(null)
 
   // A press outside the panel, or Escape, closes it: the panel floats over the
@@ -143,10 +145,30 @@ export function ModelSeat(props: SeatKit) {
   const [settings, setSettings] = React.useState<MotionSettings>(() => props.settings.read())
   React.useEffect(() => props.settings.subscribe(setSettings), [props.settings])
 
+  /**
+   * Apply one row's model, and say so when the host refuses.
+   *
+   * The host answers a selection two ways: it may throw synchronously (a session
+   * with no scope, an addressed subagent) or resolve to `{ ok: false, error }`.
+   * Neither used to reach the reader — the row simply did nothing — so both are
+   * caught here and shown under the list.
+   *
+   * @param row - the catalog row the press landed on.
+   */
   const choose = (row: { provider: string, model: ModelEntry }) => {
     if (isCurrent(current, row)) { setOpen(null); return }
     setPending(row.model.id)
-    props.select({ provider: row.provider, model: row.model.id }).finally(() => setPending(null))
+    setFailure(null)
+    Promise.resolve()
+      .then(() => props.select({ provider: row.provider, model: row.model.id }))
+      .then((result) => {
+        const answer = result as { ok?: boolean, error?: { code?: string, message?: string } } | undefined
+        if (answer !== undefined && answer !== null && answer.ok === false) {
+          setFailure((answer.error?.code ?? 'error') + ': ' + (answer.error?.message ?? ''))
+        }
+      })
+      .catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)))
+      .finally(() => setPending(null))
   }
 
   /**
@@ -155,11 +177,20 @@ export function ModelSeat(props: SeatKit) {
    */
   const chooseEffort = (levelId: string | undefined) => {
     if (current === null) return
-    props.select({
-      provider: current.provider,
-      model: current.model,
-      ...levelId === undefined ? {} : { reasoningEffort: levelId },
-    })
+    setFailure(null)
+    Promise.resolve()
+      .then(() => props.select({
+        provider: current.provider,
+        model: current.model,
+        ...levelId === undefined ? {} : { reasoningEffort: levelId },
+      }))
+      .then((result) => {
+        const answer = result as { ok?: boolean, error?: { code?: string, message?: string } } | undefined
+        if (answer !== undefined && answer !== null && answer.ok === false) {
+          setFailure((answer.error?.code ?? 'error') + ': ' + (answer.error?.message ?? ''))
+        }
+      })
+      .catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)))
   }
 
   const toggle = (key: keyof MotionSettings) => {
@@ -222,6 +253,7 @@ export function ModelSeat(props: SeatKit) {
                 </button>
               ))}
               {snapshot.error != null && <p className="dsh-smooth-chat-panel-error">{snapshot.error.code}: {snapshot.error.message}</p>}
+              {failure !== null && <p className="dsh-smooth-chat-panel-error">{failure}</p>}
             </div>
           ) : (
             <div className="dsh-smooth-chat-panel-body">

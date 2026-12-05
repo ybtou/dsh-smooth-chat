@@ -33,17 +33,17 @@ export const CHAT_REVEAL_SNAPSHOT_GRACE_MS = 1000
  * frame and 1.4 s at 100 ms — text sitting faint long after it arrived, which
  * reads as the stream stalling.
  */
-export const CHAT_REVEAL_FRAME_GAP_MS = 120
+export const CHAT_REVEAL_FRAME_GAP_MS = 40
 /** A normal frame at 60 Hz; the compensation subtracts it from the blank so segments continue where they were. */
 export const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
-/** A frame gap longer than this counts as slow: under 8 fps the fade's steps sit for tens of milliseconds each. */
-export const CHAT_REVEAL_SLOW_FRAME_MS = 120
-/** This many slow frames in a row before the engine gives way; a busy page is not a reason to switch the fade off. */
-export const CHAT_REVEAL_SLOW_FRAME_RUN = 6
+/** A frame gap longer than this counts as slow: under 20 fps the fade's steps sit for tens of milliseconds each. */
+export const CHAT_REVEAL_SLOW_FRAME_MS = 50
+/** This many slow frames in a row before the engine gives way; one long task must not switch the fade off. */
+export const CHAT_REVEAL_SLOW_FRAME_RUN = 4
 /** A gap this long is a hidden page (rAF stopped), not a busy main thread. */
 export const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
 /** How long after giving way new characters are let through at full strength. */
-export const CHAT_REVEAL_YIELD_MS = 1500
+export const CHAT_REVEAL_YIELD_MS = 3000
 /** The most characters the rewritten middle may hold and still be diffed; beyond it the whole block was rewritten. */
 export const CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096
 /**

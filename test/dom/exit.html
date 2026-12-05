@@ -13,6 +13,16 @@ const { installChatRise, CHAT_ROLLING_ATTR, QUIET_ATTR } = window.Verify
 
 const cases = []
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+/** Wait for a predicate, or give up: a starved rAF stretches every wait in this file. */
+const until = async (check, ms = 3000) => {
+  const started = performance.now()
+  while (performance.now() - started < ms) {
+    if (check()) return true
+    await frame()
+  }
+  return check()
+}
+
 const run = async () => {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 /** One batch of the bus's own observer, plus the frames it takes to paint. */
@@ -74,11 +84,13 @@ const putBack = (list, node) => new Promise((resolve) => {
   const leaving = children[1]
   const listBefore = list.getBoundingClientRect().height
   const at = await putBack(list, leaving)
-  await sleep(500)
+  // The fade runs on the document timeline, which stops with rAF: wait for the
+  // row to leave rather than for a duration that may not have elapsed.
+  const gone = await until(() => !leaving.isConnected)
   cases.push({
     name: 'an unmounted sub-call row is put back, fades, and is gone',
-    ok: at !== null && at.marked && at.animations >= 1 && at.height > 0 && !leaving.isConnected,
-    detail: at === null ? 'never put back' : `marked ${at.marked}, animations ${at.animations}, height ${at.height.toFixed(1)}, connected after ${leaving.isConnected}`,
+    ok: at !== null && at.marked && at.animations >= 1 && at.height > 0 && gone,
+    detail: at === null ? 'never put back' : `marked ${at.marked}, animations ${at.animations}, height ${at.height.toFixed(1)}, gone ${gone}`,
   })
 }
 
@@ -93,7 +105,6 @@ const putBack = (list, node) => new Promise((resolve) => {
     ok: at !== null && Math.abs(at.listHeight - listBefore) < 0.5,
     detail: at === null ? 'never put back' : `list ${at.listHeight.toFixed(1)} of ${listBefore.toFixed(1)}`,
   })
-  await sleep(500)
 }
 
 // 3. A row removed from a place that is hidden now is not put back.

@@ -34,6 +34,19 @@ export const CHAT_REVEAL_HIDDEN_GAP_MS = 1000
 export const CHAT_REVEAL_YIELD_MS = 1500
 /** The most characters the rewritten middle may hold and still be diffed; beyond it the whole block was rewritten. */
 export const CHAT_REVEAL_REWRITE_DIFF_BUDGET = 4096
+/**
+ * A batch big enough to be the host's own work, not a stream of characters:
+ * closing a code fence, laying out a table, replacing a block. The count is
+ * mutation records, and a streaming append is one or two.
+ */
+export const CHAT_REVEAL_OVERLOAD_RECORDS = 120
+/**
+ * A batch this long after the last one means the main thread was already full.
+ * The host's commit ran for most of that gap, and the fade's own work would be
+ * stacked on top of a task that has already missed its frame: it pays nothing
+ * and costs the next frame.
+ */
+export const CHAT_REVEAL_OVERLOAD_GAP_MS = 100
 /** The most characters a diffed rewrite may add and still animate. */
 export const CHAT_REVEAL_LOCAL_REWRITE_LIMIT = 64
 

@@ -6,7 +6,7 @@ import { STREAMING_ATTRIBUTE, STREAMING_SELECTOR } from '@dsh-smooth-chat/contra
 import { createRunColourPublisher } from './reveal-colour'
 import { createRevealScanner } from './reveal-diff'
 import { createRevealPainter } from './reveal-paint'
-import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
+import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_OVERLOAD_GAP_MS, CHAT_REVEAL_OVERLOAD_RECORDS, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
 import type { RevealState } from './reveal-params'
 
 /**
@@ -170,7 +170,19 @@ export function createChatRevealEngine() {
   // composer) triggers no scan, and a change inside a container rescans only
   // that one. A full look is left to a container appearing, disappearing, or
   // gaining or losing data-streaming.
+  /** When the last batch was read: the gap to the next one says how busy the main thread was. */
+  let lastBatchAt = 0
   const onRecords = (records: MutationRecord[]) => {
+    const at = performance.now()
+    const gap = lastBatchAt === 0 ? 0 : at - lastBatchAt
+    lastBatchAt = at
+    // The host's own heavy work rather than a stream of characters: a code
+    // fence closing, a table laid out, a block replaced. A streaming append is
+    // one or two records, so a batch of a hundred and twenty is a commit that
+    // already missed its frame — and one that arrived after the main thread had
+    // been away for a tenth of a second says the same. The fade's work would be
+    // stacked on that task and paid for by the next frame.
+    const overloaded = records.length >= CHAT_REVEAL_OVERLOAD_RECORDS || gap >= CHAT_REVEAL_OVERLOAD_GAP_MS
     let everything = false
     const touched = new Set<Element>()
     const changes = new Map<Element, MutationRecord[]>()
@@ -201,8 +213,8 @@ export function createChatRevealEngine() {
         if (state.liveContainers.some(live => live === removed || removed.contains(live))) everything = true
       }
     }
-    if (everything) scan(null)
-    else if (touched.size > 0) scan(touched, changes)
+    if (everything) scan(null, undefined, overloaded)
+    else if (touched.size > 0) scan(touched, changes, overloaded)
   }
   const stopMutations = subscribeMutations(document.body, {
     subtree: true,

@@ -36,8 +36,13 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
    * @param only - look at these containers alone (the ones this batch of
    *     mutations touched); null looks at every container on the page and
    *     drops the ones that are gone.
+   * @param overloaded - the batch is the host's own heavy work rather than a
+   *     stream of characters: the index is carried forward where that is cheap
+   *     and no segment is created, so this plugin adds nothing to a task that
+   *     has already missed its frame. The owed rebuild happens on the next
+   *     ordinary batch, once, instead of on every one of them.
    */
-  return (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>) => {
+  return (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>, overloaded = false) => {
     const now = performance.now()
     let containers: Element[]
     if (only === null) {
@@ -92,6 +97,11 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // than a paragraph — re-walks the whole answer, which is the one cost here
       // that grows with how much text is already on screen.
       const reused = extendRevealSnapshot(previous, records)
+      // An overloaded batch does not pay for a rebuild: the index stands as it
+      // was, the next ordinary batch rebuilds it once, and nothing fades in
+      // between. Rebuilding here would put the one O(message) walk of this
+      // engine on top of the host's own long task.
+      if (overloaded && reused === null) continue
       const entries: RevealTextEntry[] = reused?.entries ?? []
       let length = reused?.length ?? 0
       if (reused === null) {
@@ -107,6 +117,9 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
         }
       }
       state.textSnapshots.set(container, { length, entries })
+      // The index is current, so the next batch diffs from here; this one just
+      // has nothing to fade.
+      if (overloaded) continue
 
       // The first sight of this container. One that was on the page when the
       // engine installed is history; one that appears already long (a session

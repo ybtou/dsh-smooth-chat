@@ -127,6 +127,14 @@ export const SUBCALLS_SELECTOR = '[data-subcalls]'
 export const TURN_PROCESS_ANSWER_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="${ASSISTANT_STEP_KIND}"]:not([${TURN_PROCESS_MEMBER_ATTRIBUTE}])`
 /** Which part of an assistant step a row holds: the host splits a step into its thinking and its output. */
 export const CHAT_GROUP_PART_ATTRIBUTE = 'data-chat-group-part'
+/** The part that carries the model's thinking rather than its answer. */
+export const CHAT_GROUP_PART_REASONING = 'reasoning'
+/**
+ * The answer's own row: an assistant step that is not the reasoning part.
+ * A live turn counts its answer into the process too, so the answer is named by
+ * the part that is not the reasoning one — the row the reader reads.
+ */
+export const CHAT_ANSWER_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="${ASSISTANT_STEP_KIND}"]:not([${CHAT_GROUP_PART_ATTRIBUTE}="${CHAT_GROUP_PART_REASONING}"])`
 /** A process group's header control. */
 export const PROCESS_ACTIVITY_SELECTOR = 'button[data-process-activity]'
 /** A fold: the host's DisclosureRow, and every other control that opens and closes something. */

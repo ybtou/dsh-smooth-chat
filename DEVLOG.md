@@ -2,6 +2,42 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.7 — 2026-12-05
+
+### 移植早期项目漏掉的 chat-anchor；并把「不连续 + 跳动」量到了具体行为
+
+用户指出问题在模型输出文字（含总结）时，并让我看早期项目 dsh-chat-smooth。对照两边 feature 目录，发现我漏移植了一整个特性：chat-anchor（158 行）。
+
+### chat-anchor 解决什么
+
+读者跟着思考/工具步骤的尾巴时，答案一开始就把他带到答案首行并接管跟随，于是他从第一行读答案，而不是一路追着最后一行的尾巴。没有它，读者永远钉在一个每批都被推上去的尾巴上——即使一帧都不卡，读起来也是连续的「顶」。
+
+移植：chat-anchor.ts 158 行原样；manifest 新建；CHAT_ANSWER_ROW_SELECTOR 补进契约（我原来只有 TURN_PROCESS_ANSWER_SELECTOR，那个排除的是 process member，语义不同）；挂在 follow 开关下（它是跟随的另一半）。
+
+### 测量：夹具之前根本没在测滑动
+
+这是这一轮最重要的发现。我的流式夹具连续暴露了三个缺陷，每一个都足以让滑动完全不被触发：
+
+1. 没有 [data-chat-following-tail]。宿主把它写在 scroller 的父级（_4eew2q_root[data-chat-following-tail]），而 slideWanted 用 flow.closest(...) 读它。缺了它，滑动永远返回 false。
+2. 没有模拟宿主的钉底。滑动由 onResize 里 moved = scrollTop - lastScrollTop 驱动，只跟随宿主的位置写入。夹具只改 DOM 不写 scrollTop，moved 恒为 0，一次都不滑。
+3. 每批文字量远超真实粒度。GLIDE_MAX_CARRY_PX = 32 是上限；夹具每批追加一整段，每批都顶到上限，量出来的全是「上限行为」。
+
+补上这三样之后：84 批 → 84 次滑动（之前是 0）。
+
+### cancelled == started 不是 bug
+
+每次滑动都被 cancel，看着像「每批掐断」。对照上游 startSlide：它也先 stopSlide()，从「还欠的距离」（slideCarried，按曲线算）续滑，这是设计。
+
+### 规模与验证
+
+lib/client.js 620925 bytes；typecheck 通过；npm test 28/28；npm run test:dom 77/77；零引用导出 0。
+
+### 必须说清的局限
+
+- 夹具量不出「卡」：headless + --disable-gpu 下帧间隔恒为 16.7ms（p95/max 都是）。所以这一轮能证明的是滑动从 0 次变成 84 次、淡入从 0 变成 48 次写入，不能证明真机手感变好。
+- 滑动距离在夹具里仍频繁顶到 32px 上限，因为每次 pin 都是 scrollTop = scrollHeight，差值是整段高度。真实宿主每批的差值是几像素——这一点只能真机验证。
+- chat-anchor 只有编译保证，没有 DOM 用例（它的时机依赖宿主的 streaming 标记与 scroll 位置，夹具难以如实构造）。
+
 ## 0.4.6 — 2026-12-05
 
 ### 流式输出「停顿 + 淡入卡顿」的真根因：宿主重写节点时整段被当成重写

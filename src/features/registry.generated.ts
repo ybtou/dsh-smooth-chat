@@ -11,6 +11,8 @@ import type { Feature, FeatureManifest } from '../core/feature'
 import caretManifest from './caret/caret.manifest'
 import { install as installCaret } from './caret/caret'
 import caretSheet0 from './caret/caret.css'
+import chatAnchorManifest from './chat-anchor/chat-anchor.manifest'
+import { install as installChatAnchor } from './chat-anchor/chat-anchor'
 import chatFoldManifest from './chat-fold/chat-fold.manifest'
 import { install as installChatFold } from './chat-fold/chat-fold'
 import chatFoldSheet0 from './chat-fold/fold-motion.css'
@@ -38,6 +40,7 @@ import rowSkipSheet0 from './row-skip/row-skip.css'
 /** Every feature this plugin ships, in directory order; `order` decides the rest. */
 export const FEATURES: readonly Feature[] = [
   { ...caretManifest, install: installCaret },
+  { ...chatAnchorManifest, install: installChatAnchor },
   { ...chatFoldManifest, install: installChatFold },
   { ...chatFollowManifest, install: installChatFollow },
   { ...chatRevealManifest, install: installChatReveal },
@@ -56,6 +59,7 @@ export interface FeatureSource {
 /** The same features, paired with the sheet text their manifests point at. */
 export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: caretManifest, sheets: { 'caret.css': caretSheet0 } },
+  { manifest: chatAnchorManifest, sheets: {} },
   { manifest: chatFoldManifest, sheets: { 'fold-motion.css': chatFoldSheet0 } },
   { manifest: chatFollowManifest, sheets: { 'chat-follow.css': chatFollowSheet0 } },
   { manifest: chatRevealManifest, sheets: {} },

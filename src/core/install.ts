@@ -33,6 +33,9 @@ const GATE: Readonly<Record<string, keyof MotionSettings>> = {
   chatSend: 'sendFlight',
   chatFold: 'fold',
   chatFollow: 'follow',
+  // The answer's first line taking the reading position: the follow's other
+  // half, so it rides the same switch.
+  chatAnchor: 'follow',
   caret: 'caret',
   rowSkip: 'rowSkip',
 }

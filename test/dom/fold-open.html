@@ -64,32 +64,34 @@ async function run() {
   }
 
   // 2. A body with nothing but its padding does not hold the opening for the whole wait.
+  // Counted in frames, not milliseconds: a starved rAF (a busy machine, a browser
+  // still starting) makes the first frame arrive late, and the wait is about how
+  // many readings the body is held for, not how long they took.
   {
     const { row, body } = thinkRow(false)
-    let openedAt = -1
-    const start = performance.now()
-    openWhenShaped(body, 0, true, () => { openedAt = performance.now() - start })
-    for (let i = 0; i < 20 && openedAt < 0; i += 1) await frame()
-    const waitedFrames = Math.round(openedAt / 16.7)
+    let opened = false
+    openWhenShaped(body, 0, true, () => { opened = true })
+    let waited = 0
+    for (; waited < 20 && !opened; waited += 1) await frame()
     cases.push({
       name: 'a body that never grows is opened after two readings, not the whole wait',
-      ok: openedAt >= 0 && waitedFrames <= 3,
-      detail: `opened at ${openedAt.toFixed(0)}ms (~${waitedFrames} frames), wait is ${FOLD_OPEN_WAIT_FRAMES}`,
+      ok: opened && waited <= 3,
+      detail: `opened after ${waited} frame(s), wait is ${FOLD_OPEN_WAIT_FRAMES}`,
     })
   }
 
   // 3. A streaming body is opened at once: it never comes to rest.
   {
     const { row, body } = thinkRow(true)
-    let openedAt = -1
-    const start = performance.now()
+    let opened = false
     fillAfter(body, 3, 12)
-    openWhenShaped(body, 0, false, () => { openedAt = performance.now() - start })
-    for (let i = 0; i < 20 && openedAt < 0; i += 1) await frame()
+    openWhenShaped(body, 0, false, () => { opened = true })
+    let waited = 0
+    for (; waited < 20 && !opened; waited += 1) await frame()
     cases.push({
       name: 'a streaming body is opened on the first frame',
-      ok: openedAt >= 0 && openedAt < 40,
-      detail: `opened at ${openedAt.toFixed(0)}ms`,
+      ok: opened && waited <= 1,
+      detail: `opened after ${waited} frame(s)`,
     })
   }
 

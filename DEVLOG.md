@@ -21,6 +21,10 @@
 - 夹具（短转录，列顶留在视口内；表格每 60ms 一行、正文每 20ms 两字符）：`maxTranslateY` 旧上限 60px（2 帧超过 40）→ 新上限 32px（0 帧）。
 - 一帧插入 376px 的块（等同展开）：`maxTranslateY` 32px，0 帧超过 40。旧代码这条走宽写入路径，上限 1200px。
 
+### 修一个偶发失败的 DOM 用例
+
+`test:dom` 约 20 次里有 1 次报 `a streaming body is opened on the first frame` 失败（"opened at 324ms"）。成因在断言而不在 `openWhenShaped`：它确实在第一帧的 write 阶段就开滚，用例却用挂钟时间断言 `openedAt < 40ms`，无头浏览器的 rAF 被饿死时第一帧本来就来得晚。两条按时间断言的用例改成按帧数断言（`waited <= 1` / `<= 3`），连跑 20 次全绿。
+
 ### 量过但没改
 
 - **列上的 `transform` 会让它成为 `position: fixed` 后代的包含块**。宿主自己用 `column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? column` 取行，说明列里除行之外还有别的子节点；固定定位的面板若在列内，滑行期间会被一起拖走。截图里那个 Git 面板的位置很可能本来如此（面板浮在右侧，空白带正好在它后面），没有证据说它被拖动了，所以没有改。若真机上看到面板在滑行时跳动，正确做法是把 transform 打在 `[data-slot="conversation.chat.flow"]` 上而不是列上。

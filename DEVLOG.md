@@ -2,6 +2,30 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.22 — 2026-12-06
+
+### 契约检查脚本：换宿主版本一条命令就能评估
+
+插件全靠运行时形状探测，**没有版本分支**。代价是：宿主不再写某个标记时，对应特性会静默失效——选择器匹配不到任何东西，也没有任何报错。0.4.21 的 `data-current-subcall` 就是这样漏掉的。
+
+`scripts/check-host-contracts.mjs`（`npm run check:host -- <version>...`）：
+
+1. 从 `src/contracts/dom.ts` 读出我依赖的每一个 `data-*` 标记（裸常量、选择器字符串、模板字面量里都算）；
+2. 从 npm 拉指定版本的 `dsh-client-ui-{chat,tool,slots,primitives,conversation,theme}`（缓存到 `.debug/hosts/`）；
+3. 逐标记列出三个版本的存在性；
+4. **最新版本缺任何一个就非零退出**——旧版本仍在服务，新版本才是要发的那个。
+
+现在的结果：**38 个宿主标记在 `0.2.3-alpha.4` 全部存在**。
+
+### 写这个脚本时发现的两件事
+
+- `data-ds-dark-theme`（reveal 取色用）不在 chat 包里，由 `dsh-client-ui-theme` 写。少列这个包会误报缺失。
+- `data-plugin` 不是宿主契约：它是第三方插件给自己样式表盖的章，`src/core/stylesheet.ts` 靠它认出别人的表并让位。脚本里单列一个 `NOT_HOST_MARKS` 并写明理由。
+
+### 规模与验证
+
+lib/client.js 623806 bytes；typecheck 通过；npm test 51/51；npm run test:dom 79/79；`npm run check:host -- 0.2.3-alpha.4` 退出 0；零引用导出 0。
+
 ## 0.4.21 — 2026-12-06
 
 ### 支持 0.2.3-alpha.4：子行淡入上限被宿主的列表上限顶穿

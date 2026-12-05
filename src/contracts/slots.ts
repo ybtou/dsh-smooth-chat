@@ -1,0 +1,110 @@
+/**
+ * The host's slot service, as far as this plugin stands in it.
+ *
+ * The host renders every seat of its interface through a slot registry: an
+ * entry names the seat (`conversation.input.model` is the composer's model
+ * button), declares how its children are shaped, and hands the component a
+ * per-session kit through `inject`. A plugin stands in a seat with `inject`,
+ * which is the supported way in — the host's own model button is registered the
+ * same way, so a replacement sits exactly where it sat.
+ *
+ * Only what a registration is written against is declared here: the host's
+ * service carries far more, and a guessed shape would break silently.
+ */
+
+/** One entry's props: the kit `inject` built, the slot's own props and the locale seat. */
+export type SlotComponent<P> = (props: P) => unknown
+
+/** How one of a slot's children is declared: a single seat, or a list of them. */
+export type SlotChildDeclaration =
+  | { kind: 'single', scope: 'session' | 'global', inline?: boolean }
+  | { kind: 'list', scope: 'session' | 'global' }
+
+/** What `register` takes. */
+export interface SlotRegistration {
+  /** The seat this entry stands in; the same key the caller injected at. */
+  name: string
+  /** The locale namespace the entry's text is bound to. */
+  locale: string
+  /** The children this entry renders through the host's renderer. */
+  children?: Record<string, SlotChildDeclaration>
+  /** Builds the per-session kit the component receives. */
+  inject: (sessionId: string) => Record<string, unknown>
+  /** Higher wins the seat; the host's own entry stands at the default. */
+  order?: number
+}
+
+/** The seat a registration was taken at: `release` gives it back. */
+export interface SlotHandle {
+  release(): void
+}
+
+/** The host's slot service, narrowed to what an entry registration needs. */
+export interface SlotsService {
+  /** Take one place in a seat; the factory registers the entry that fills it. */
+  inject(key: string, factory: () => SlotHandle | void): void
+  /** Register the entry; the returned handle releases the seat. */
+  register(registration: SlotRegistration, component: SlotComponent<never>): SlotHandle
+}
+
+/** One model as the host's catalog lists it. */
+export interface ModelEntry {
+  id: string
+  name: string
+  description?: string
+  provider?: string
+  /** The effort levels this model accepts, and which one it defaults to. */
+  reasoningEfforts?: { id: string, label?: string }[]
+  defaultEffort?: string
+}
+
+/** One provider group of the catalog. */
+export interface ModelGroup {
+  provider: string
+  label?: string
+  models: ModelEntry[]
+}
+
+/** What the catalog holds right now. */
+export interface ModelCatalogSnapshot {
+  groups: ModelGroup[]
+  current: { provider: string, model: string, reasoningEffort?: string } | null
+  status?: string
+  /** Why the last selection failed, while it stands. */
+  error?: { code: string, message: string } | null
+}
+
+/** A selection the host can apply. */
+export interface ModelSelection {
+  provider: string
+  model: string
+  reasoningEffort?: string
+}
+
+/** What a selection answers: the same shape the host's own control reads. */
+export type ModelSelectResult = { ok: true } | { ok: false, error: { code: string, message: string } } | void
+
+/** One session's model directory. */
+export interface ModelDirectory {
+  /** The catalog, as a snapshot source the component subscribes to. */
+  store: {
+    getSnapshot(): ModelCatalogSnapshot
+    subscribe(listener: () => void): () => void
+    update(recipe: (draft: ModelCatalogSnapshot) => void): void
+  }
+  /** Make sure the catalog has loaded. */
+  load(): Promise<ModelCatalogSnapshot>
+  /** Apply a selection; the host's own toast reports a failure. */
+  select(selection: ModelSelection): Promise<ModelSelectResult>
+}
+
+/** The service that hands out a directory per session. */
+export interface ModelDirectoriesService {
+  directoryFor(sessionId: string): ModelDirectory
+}
+
+/** The sessions service, narrowed to what a seat asks it. */
+export interface SessionsService {
+  /** Non-undefined for an addressed subagent session, where model selection is refused. */
+  subagentAddress(sessionId: string): unknown
+}

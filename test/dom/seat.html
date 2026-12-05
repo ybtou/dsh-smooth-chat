@@ -1,0 +1,170 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>model seat: the host's seat, this plugin's panel</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 40px; }
+  #seat { display: inline-block; }
+  .dsh-smooth-chat-panel { position: static !important; }
+</style>
+<div id="seat"></div>
+<script src="./seat.js"></script>
+<script>
+const { installModelSeat, readMotion, writeMotion, subscribeMotion } = window.Verify
+const cases = []
+const frame = () => new Promise(r => requestAnimationFrame(r))
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/** A catalog with two providers, the shape the host's own store answers. */
+const catalog = () => ({
+  groups: [
+    { provider: 'acme', label: 'Acme', models: [{ id: 'fast-1', name: 'Fast One' }, { id: 'deep-1', name: 'Deep One' }] },
+    { provider: 'zeta', label: 'Zeta', models: [{ id: 'zeta-a', name: 'Zeta A' }] },
+  ],
+  current: { provider: 'acme', model: 'fast-1' },
+  status: 'ready',
+  error: null,
+})
+
+/** The host's store shape: a snapshot, a subscribe and an update. */
+const makeStore = () => {
+  let value = catalog()
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
+    update(recipe) { value = { ...value }; recipe(value); for (const l of listeners) l() },
+    /** Move the selection the way the host's own select does. */
+    setCurrent(current) { value = { ...value, current }; for (const l of listeners) l() },
+  }
+}
+
+/** What the host's slot service hands a seat: the entry it registered. */
+const makeSlots = () => {
+  const state = { injected: [], registration: null, component: null, holds: 0, released: 0 }
+  return {
+    state,
+    inject(key, factory) { state.injected.push(key); factory() },
+    register(registration, component) {
+      state.registration = registration
+      state.component = component
+      state.holds += 1
+      return { release() { state.released += 1 } }
+    },
+  }
+}
+
+const run = async () => {
+  const slots = makeSlots()
+  const store = makeStore()
+  const selected = []
+  const models = {
+    directoryFor(sessionId) {
+      return {
+        store,
+        load: () => Promise.resolve(store.getSnapshot()),
+        select: (selection) => { selected.push(selection); store.setCurrent(selection); return Promise.resolve({ ok: true }) },
+      }
+    },
+  }
+  const sessions = { subagentAddress: () => undefined }
+  const services = { slots, modelDirectories: models, sessions, sessionsService: sessions }
+  const ctx = {
+    get: (name) => services[name],
+    effect: () => {},
+    inject(_names, callback) {
+      callback({ get: (name) => services[name] })
+      return { dispose() {} }
+    },
+  }
+
+  // 1. The install stands in the host's own seat.
+  const stop = installModelSeat(ctx, {})
+  cases.push({
+    name: 'the seat is registered where the host puts its own model button',
+    ok: slots.state.injected.includes('conversation.input.model') && slots.state.registration?.name === 'conversation.input.model',
+    detail: 'injected ' + JSON.stringify(slots.state.injected) + ', name ' + slots.state.registration?.name,
+  })
+
+  // 2. The kit the component receives is the session's directory and the switches.
+  const kit = slots.state.registration.inject('session-1')
+  cases.push({
+    name: 'the entry is handed the session directory and this plugin\'s switches',
+    ok: typeof kit.directory?.store?.getSnapshot === 'function'
+      && typeof kit.directory?.store?.subscribe === 'function'
+      && typeof kit.directory?.select === 'function'
+      && typeof kit.settings?.read === 'function'
+      && typeof kit.settings?.write === 'function'
+      && kit.available === true,
+    detail: 'keys ' + Object.keys(kit).join(',') + ', available ' + kit.available,
+  })
+
+  // 3. The component draws a trigger naming the model in use.
+  const React = window.__React
+  const ReactDOMClient = window.__ReactDOMClient
+  const Component = slots.state.component
+  const root = ReactDOMClient.createRoot(document.getElementById('seat'))
+  root.render(React.createElement(Component, kit))
+  await frame(); await sleep(60)
+  const trigger = document.querySelector('.dsh-smooth-chat-seat-trigger')
+  cases.push({
+    name: 'the trigger names the model in use',
+    ok: trigger !== null && trigger.textContent.includes('Fast One'),
+    detail: 'trigger "' + (trigger?.textContent ?? '') + '"',
+  })
+
+  // 4. Opening it lists the whole catalog, with the current one marked.
+  trigger.click()
+  await frame(); await sleep(60)
+  const options = [...document.querySelectorAll('[role="option"]')]
+  const marked = options.filter(o => o.getAttribute('aria-selected') === 'true')
+  cases.push({
+    name: 'the panel lists every model and marks the one in use',
+    ok: options.length === 3 && marked.length === 1 && marked[0].textContent.includes('Fast One'),
+    detail: options.length + ' rows, ' + marked.length + ' marked',
+  })
+
+  // 5. Picking another one asks the host to select it.
+  options[1].click()
+  await frame(); await sleep(80)
+  cases.push({
+    name: 'picking a model asks the host to select it',
+    ok: selected.length === 1 && selected[0].provider === 'acme' && selected[0].model === 'deep-1',
+    detail: JSON.stringify(selected),
+  })
+
+  // 6. The switches page turns a switch off, keeps it, and tells the listeners.
+  let told = null
+  const stopListening = subscribeMotion(next => { told = next })
+  const tabs = [...document.querySelectorAll('[role="tab"]')]
+  tabs[1].click()
+  await frame(); await sleep(60)
+  const boxes = [...document.querySelectorAll('.dsh-smooth-chat-switch input')]
+  const before = boxes[0].checked
+  boxes[0].click()
+  await frame(); await sleep(60)
+  const kept = readMotion()
+  cases.push({
+    name: 'a switch moves, is kept, and tells every listener',
+    ok: boxes.length === 7 && kept.reveal === !before && told !== null && told.reveal === !before,
+    detail: boxes.length + ' switches, reveal ' + before + ' → ' + kept.reveal + ', listener ' + (told === null ? 'silent' : 'told'),
+  })
+  stopListening()
+  writeMotion({ reveal: true })
+
+  // 7. Teardown gives the seat back.
+  stop()
+  cases.push({
+    name: 'teardown gives the seat back',
+    ok: slots.state.released === 1,
+    detail: 'released ' + slots.state.released
+  })
+  root.unmount()
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? 'PASS' : 'FAIL'
+}
+run().catch(error => {
+  window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String((error && error.stack) || error) }] }
+})
+</script>

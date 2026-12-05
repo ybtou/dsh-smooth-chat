@@ -2,6 +2,49 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.3.0 — 2026-12-05
+
+### 输入框的模型位，和它后面的动效设置
+
+要求是「移植上游的模型选择器 + 一个设置界面，与上游一样的入口与界面」。先读了两边的实现，其中一件事决定了做法。
+
+**上游的模型选择器不是「移植宿主功能」，而是主题包重绘了宿主的模型菜单。** model/slot-bridge.ts 开头写得很清楚：「the skin replaces some of those surfaces with plain DOM of its own — the model menu's footer and its model rows」，再用 conversation.input.overlay 做 portal 把宿主给的内容画进自己的节点。设置页同理：它靠主题包给宿主 UI 打的 data-dsh-claude-part 标记插进 nav。本插件没有那层重绘，所以「与上游一样」只能落在一件事上：**同一个座位**。
+
+读了宿主（0.2.2-rc.5）的注册方式，座位是可以共享的：
+
+    ctx.inject(['slots','modelDirectories'], scope =>
+      scope.slots.inject('conversation.input.model', () =>
+        scope.slots.register({ name, locale, children, inject }, Component)))
+
+宿主自己的模型按钮就是这么注册的。本插件用同一个 key 注册自己的 entry —— 读者找模型的地方没变，只是画它的人换了。
+
+**设置页做不到「与上游一样的入口」**：宿主设置页没有 tab registry、没有 contribution 表（registerTab / contributes / tabs / slot 在 dsh-client-ui-settings 里全部不存在），第三方标签页进不去。所以开关放进了座位自己的面板：**同一块面板两页**，一页目录、一页动效。
+
+### 开关是接上行为的，不是只记数字
+
+core/install.ts 从「一次性循环装完」改成 reconcile()：按开关算出该装哪些，差一个装一个、差一个卸一个，subscribeMotion 挂了它，所以拨开关当场生效。7 个开关对应 8 个特性（chatRise 与 chatReveal 同一组），modelSeat 自己不设开关。reasoningAutoOpen 是行为级的，接在 reasoning-fold.ts 的 press 上并订阅变化，拨完立刻 scheduler.refresh() 重新 plan 每一行。
+
+默认值保持之前的行为：**思考不自动展开**（reasoningAutoOpen: false），与 0.1.1 的结论一致；其余全开。
+
+### 真 Chromium 用例发现的真 bug
+
+test/dom/seat.html 7 例（假 slots / 假 modelDirectories / 真 React 渲染）。第一遍就抓到一个真问题：**slots.register 返回的 handle 没被保存**，teardown 只依赖宿主 fiber 的隐式释放 —— 换个宿主实现座位就还不回去。改成显式 held?.release()，并去掉对宿主清理语义的依赖。
+
+### 拆了一处
+
+thinkRowControl 现在被 reasoning-fold（自动展开要按它）和 reasoning-stream（量 header 高度）同时需要，按第 2 节拆成 chat-fold/reasoning-row.ts。
+
+### 规模与验证
+
+源文件 122 个；lib/client.js 261263 bytes（0.2.2 是 243477，+18k = 座位组件与 JSX runtime；React 仍由宿主提供，bundle 里只有一处 require("react")）。typecheck 通过；npm test 14/14；npm run test:dom **51/51**（新增 seat.html 7 例：座位注册在宿主的 key 上、kit 拿到目录与开关、触发器显示当前模型、面板列全目录并标记当前、选一个会调 select、开关会写盘并通知、teardown 还回座位）；零引用导出复查 1 处（LocaleService 无人用，删）→ 0。
+
+### 量过但没做
+
+- **不重绘宿主的模型菜单**。上游那样做能完全接管外观，代价是把宿主的菜单 DOM 换成自己的，并靠 conversation.input.overlay 做 portal —— 那是主题包的活，本插件只注册一个座位条目，宿主风格与主题包都还能同时工作。
+- **设置页没有独立入口**。宿主的设置页不开放扩展点，硬插只能靠 MutationObserver 往宿主的 nav 里塞节点，会被 React 重渲染冲掉，且换宿主版本就断。面板跟着模型位走是更稳的形态。
+- 座位在真机上的外观**没有验证过**（GUI 无 CDP，夹具用的是假服务 + 真 React）。样式是按宿主 token 写的，但真实主题下的间距、与相邻按钮的对齐要读者看一眼。
+
+
 ## 0.2.2 — 2026-12-05
 
 ### 过载批：本批不淡入，也不重建索引

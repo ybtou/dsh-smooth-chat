@@ -1,0 +1,176 @@
+/* ---------- the composer's model seat ---------- */
+/* The entry stands in the host's own seat: it must not add a row of its own to
+   the composer, so the root is inline and the panel is out of flow. */
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 14rem;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-trigger:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-trigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-seat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The panel floats above the composer and the transcript: fixed to the viewport
+   so a clipped composer cannot crop it, anchored to the seat's left edge. */
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel {
+  position: absolute;
+  z-index: 60;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: 22rem;
+  max-height: min(26rem, 60vh);
+  border: 0.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base, #fff);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 8px 0;
+  flex: none;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-tabs [role='tab'] {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-tabs [role='tab'][aria-selected='true'] {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow: auto;
+  min-height: 0;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-model {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-model:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-model[aria-selected='true'] {
+  background: var(--dsw-alias-interactive-bg-active, rgba(0, 0, 0, 0.08));
+  font-weight: 500;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-model-group {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.85em;
+  color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-model-pending {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-empty,
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-error {
+  margin: 4px 8px 8px;
+  font-size: 0.9em;
+  color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-panel-error {
+  color: var(--dsw-alias-state-error-primary, #c0392b);
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: auto;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-label {
+  font: inherit;
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch-hint {
+  font-size: 0.85em;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+body[data-dsh-smooth-chat] .dsh-smooth-chat-switch input {
+  flex: none;
+}

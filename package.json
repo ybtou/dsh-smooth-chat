@@ -1,7 +1,7 @@
 {
   "name": "dsh-smooth-chat",
   "description": "Smooth conversation motion for the DeepSeek Harness (dsh) web GUI: streamed-text fade, folding with fade and glide, streamed reasoning, eased stream follow, a gliding composer caret, and long-conversation layout",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "type": "module",
   "main": "lib/host/index.js",
   "icon": "./icon.svg",
@@ -34,7 +34,11 @@
   "devDependencies": {
     "@types/node": "^22.20.7",
     "esbuild": "0.28.2",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
   },
   "license": "MIT",
   "files": [
@@ -44,5 +48,9 @@
     "README.md",
     "LICENSE",
     "NOTICE.md"
-  ]
+  ],
+  "peerDependencies": {
+    "react": "^18.2.0 || ^19.0.0",
+    "react-dom": "^18.2.0 || ^19.0.0"
+  }
 }

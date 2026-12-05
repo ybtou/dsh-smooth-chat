@@ -24,6 +24,9 @@ import { install as installChatRise } from './chat-rise/chat-rise'
 import chatSendManifest from './chat-send/chat-send.manifest'
 import { install as installChatSend } from './chat-send/chat-send'
 import chatSendSheet0 from './chat-send/send-flight.css'
+import modelSeatManifest from './model-seat/model-seat.manifest'
+import { install as installModelSeat } from './model-seat/model-seat'
+import modelSeatSheet0 from './model-seat/model-seat.css'
 import rowSkipManifest from './row-skip/row-skip.manifest'
 import { install as installRowSkip } from './row-skip/row-skip'
 import rowSkipSheet0 from './row-skip/row-skip.css'
@@ -36,6 +39,7 @@ export const FEATURES: readonly Feature[] = [
   { ...chatRevealManifest, install: installChatReveal },
   { ...chatRiseManifest, install: installChatRise },
   { ...chatSendManifest, install: installChatSend },
+  { ...modelSeatManifest, install: installModelSeat },
   { ...rowSkipManifest, install: installRowSkip },
 ]
 
@@ -53,5 +57,6 @@ export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: chatRevealManifest, sheets: {} },
   { manifest: chatRiseManifest, sheets: {} },
   { manifest: chatSendManifest, sheets: { 'send-flight.css': chatSendSheet0 } },
+  { manifest: modelSeatManifest, sheets: { 'model-seat.css': modelSeatSheet0 } },
   { manifest: rowSkipManifest, sheets: { 'row-skip.css': rowSkipSheet0 } },
 ]

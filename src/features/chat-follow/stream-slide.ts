@@ -1,4 +1,4 @@
-import { CHAT_RUNNING_SELECTOR, CONVERSATION_SCROLL_SELECTOR, FOLLOWING_TAIL_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
+import { CHAT_RUNNING_SELECTOR, CONVERSATION_SCROLL_SELECTOR, EXPANDED_ATTRIBUTE, FOLLOWING_TAIL_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
 import { observeMarker, observeMatches, observeSize } from '@dsh-smooth-chat/engine/bus'
 import { conversationColumn } from '@dsh-smooth-chat/engine/chat-dom'
 import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-smooth-chat/engine/scroll-owner'
@@ -72,7 +72,14 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * expanded thinking header so neither jumps while the column glides (D95).
    */
   const runningRows = observeMatches<HTMLElement>(CHAT_RUNNING_SELECTOR)
-  const thinkRows = observeMatches<HTMLElement>(THINK_ROW_SELECTOR)
+  /**
+   * The thinking rows that stand open, and only those. A row opens and closes by
+   * an attribute the match registry does not follow, and the registry's every
+   * read filters and sorts the whole list — on a long session that is every
+   * thinking row the transcript still holds, read once per piece of the answer
+   * (D95). A marker watches the attribute the rows actually turn on.
+   */
+  const openThinkRows = observeMarker<HTMLElement>(`${THINK_ROW_SELECTOR}[${EXPANDED_ATTRIBUTE}]`)
   /**
    * Whether content is arriving right now: the mark the host writes while it
    * streams. It rides the newest block — the answer the flow is writing — so
@@ -158,7 +165,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     const counters: HTMLElement[] = []
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) counters.push(pinned)
-    for (const header of stuckThinkHeaders(flow, scroller, thinkRows.all())) counters.push(header)
+    for (const header of stuckThinkHeaders(flow, scroller, openThinkRows.all())) counters.push(header)
     slide.start(flow, counters, from, slideDuration(from, grewEvery))
   }
 
@@ -316,7 +323,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       grewAt = 0
       grewEvery = 0
       runningRows.release()
-      thinkRows.release()
+      openThinkRows.release()
       runningMarks.release()
       column = null
     },

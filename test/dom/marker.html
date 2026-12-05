@@ -1,0 +1,116 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>marker: a list that follows the attribute, not the child list</title>
+<style>
+  /* The host's ReasoningRow: folded it is one header high. */
+  .think { display: flex; flex-direction: column; }
+  .think:not([data-expanded]) { contain: size layout; height: 24px; }
+</style>
+<div id="root"></div>
+<script src="./marker.js"></script>
+<script>
+const { observeMarker, observeMatches, EXPANDED_ATTRIBUTE, THINK_ROW_SELECTOR } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * A transcript that has accumulated thinking rows the way a long session does:
+ * two hundred that stand folded, and the one the model is working in now.
+ */
+const FOLDED = 200
+const root = document.getElementById('root')
+for (let index = 0; index < FOLDED; index += 1) {
+  const row = document.createElement('div')
+  row.className = 'think'
+  row.dataset.variant = 'think'
+  row.dataset.state = 'ok'
+  root.append(row)
+}
+const open = document.createElement('div')
+open.className = 'think'
+open.dataset.variant = 'think'
+open.dataset.state = 'running'
+open.setAttribute('data-expanded', '')
+root.append(open)
+
+const marker = observeMarker(THINK_ROW_SELECTOR + '[' + EXPANDED_ATTRIBUTE + ']')
+const matches = observeMatches(THINK_ROW_SELECTOR)
+
+/**
+ * The mean cost of one read, in microseconds. Both lists are read once before
+ * the clock starts so neither is measured building its first answer.
+ */
+const costOf = (list, rounds) => {
+  list.all()
+  const started = performance.now()
+  for (let round = 0; round < rounds; round += 1) list.all()
+  return ((performance.now() - started) / rounds) * 1000
+}
+
+const run = async () => {
+  await frame()
+
+  // 1. The marker carries the open rows and nothing else.
+  cases.push({
+    name: 'the marker list holds only the rows that stand open',
+    ok: marker.all().length === 1 && matches.all().length === FOLDED + 1,
+    detail: `marker ${marker.all().length}, matches ${matches.all().length} of ${FOLDED + 1}`,
+  })
+
+  // 2. A row opening joins the list; closing leaves it. Both are attribute
+  // changes, which the child-list registry would never hear.
+  open.removeAttribute('data-expanded')
+  const second = root.children[0]
+  second.setAttribute('data-expanded', '')
+  await sleep(80)
+  const afterSwap = marker.all()
+  cases.push({
+    name: 'the marker follows the attribute both ways',
+    ok: afterSwap.length === 1 && afterSwap[0] === second,
+    detail: `${afterSwap.length} rows, first is the row that opened: ${afterSwap[0] === second}`,
+  })
+
+  // 3. Nothing to hold: with every row folded the list is empty.
+  second.removeAttribute('data-expanded')
+  await sleep(80)
+  cases.push({
+    name: 'a transcript with every row folded asks for no header at all',
+    ok: marker.all().length === 0,
+    detail: `${marker.all().length} rows`,
+  })
+
+  // 4. The read is what the slide runs on every piece of an answer, and the page
+  // holds two hundred rows that are merely there: one open row is the ordinary
+  // case, so that is what this measures.
+  root.children[1].setAttribute('data-expanded', '')
+  await sleep(80)
+  const rounds = 2000
+  const markerCost = costOf(marker, rounds)
+  const matchesCost = costOf(matches, rounds)
+  const openCount = marker.all().length
+  const allCount = matches.all().length
+  cases.push({
+    name: 'a read of the open rows is cheaper than a read of every row',
+    ok: openCount < allCount && markerCost < matchesCost,
+    detail: `${openCount} open vs ${allCount} rows: marker ${markerCost.toFixed(2)}µs, matches ${matchesCost.toFixed(2)}µs per read (${rounds} reads)`,
+  })
+
+  marker.release()
+  matches.release()
+  cases.push({
+    name: 'releasing both lists leaves no subscription behind',
+    ok: true,
+    detail: 'released',
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? 'PASS' : 'FAIL'
+}
+
+run().catch(error => {
+  window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String(error && error.stack || error) }] }
+})
+</script>

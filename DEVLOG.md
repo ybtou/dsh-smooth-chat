@@ -2,6 +2,38 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.2.1 — 2026-12-05
+
+### 流式滑动只跟踪已展开的思考行（上游 0.22.7）
+
+上游 0.22.7 唯一一条落在本插件特性上的修复。`stream-slide` 原来用 `observeMatches(THINK_ROW_SELECTOR)` 拿全部思考行，每批再在循环里 `hasAttribute(data-expanded)` 过滤；`observeMatches.all()` 每次都要 `filter(isConnected)` + `sort(byDocumentOrder)`，在长会话里就是转录上仍然站着的每一个思考行、每一批都读一遍。改成 `observeMarker(THINK_ROW_SELECTOR[data-expanded])`：marker 跟着属性走，清单里只有展开的行，`all()` 只扫一遍连接性、不排序。`stuckThinkHeaders` 相应去掉 `hasAttribute` 检查。
+
+### 量过：收益是实的，但量级很小
+
+`test/dom/marker.html`（新页面，5 例）：200 个折叠行 + 1 个展开行。
+
+- 清单规模：marker 1 行 vs matches 201 行。
+- 一次读的耗时（2000 次平均）：**marker 0.30µs，matches 5.50µs** —— 快 18 倍。
+- ⚠️ 但绝对值是 5.5µs。流式时每秒约十到二十批，合计 **0.05–0.11ms/秒**，对 16.7ms 的帧预算可以忽略。
+
+**结论：这条修复方向对（去掉随会话长度增长的开销），但它不是卡顿的主因。** 卡顿仍未被解释，需要真机数据。
+
+### 同一轮核对了其余上游优化，均已在
+
+把上游 `docs/CHANGELOG.md`（4477 行）逐条对照本插件 7 个特性：
+
+- `reasoning-stream.ts` 与上游 `diff` **除 prefs 外完全一致** → 0.21.4 的「推理步骤结束那帧不先放开高度」与「两行步进按距离定速」都已包含。
+- `reveal-diff.ts` 已有共用到达时钟（`run.bornAt = Math.min(start, latest)`）→ 0.21.4 的「后到字符不早于先到字符」已包含。
+- `reveal-colour.ts` 的 `shapeOf` 已含 `theme|tagName.class<parent…` → 0.22.4 的「只在首次出现/类名/主题变化时读颜色」已包含。
+- `follow-guard.ts` 与上游完全一致；`process-follow.ts` 只差一个 `export`。
+- `row-skip.ts` 比上游多三处（`ROOT_TEXT_TTL_MS` 缓存根字号、`rowsByBatch` 共享本批新增行、流式属性翻转时重新测量）—— 兄弟仓库的改进。
+- fold 的「按可见距离定时长」（`FOLD_ROLL_PX_PER_MS = 0.63`，287–700ms）与 `FOLD_SHUT_CONFIRM_FRAMES = 12` 也在：上游 origin/master 仍是固定 `FOLD_ROLL_MS` 与 3 帧，这两条改进只在上游未推送的本地分支上，本插件经兄弟仓库已超过它。
+- 0.22.7 其余条目（统计栏计价、权限菜单、侧栏宽度、模型选择器、工作区切换、输入区收缩、文字选择、动作行用量、尾部提示行）全部属于本插件没有的特性。
+
+### 规模与验证
+
+`lib/client.js` 243017 bytes；typecheck 通过；`npm test` 14/14；`npm run test:dom` 39/39（新增 marker.html 5 例，连跑稳定）；零引用导出 0。
+
 ## 0.3.0 — 2026-12-05
 
 ### 消息气泡从输入框飞出来

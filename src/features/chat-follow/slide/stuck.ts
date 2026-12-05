@@ -1,13 +1,18 @@
-import { DISCLOSURE_HEADER_SELECTOR, DISCLOSURE_ROW_SELECTOR, EXPANDED_ATTRIBUTE, PROCESS_BODY_SELECTOR, PROCESS_EXPANDED_MODE_ATTRIBUTE } from '@dsh-smooth-chat/contracts/dom'
+import { DISCLOSURE_HEADER_SELECTOR, DISCLOSURE_ROW_SELECTOR, PROCESS_BODY_SELECTOR, PROCESS_EXPANDED_MODE_ATTRIBUTE } from '@dsh-smooth-chat/contracts/dom'
 
-/** Expanded thinking headers currently stuck against the outer scroller's top edge (D95). */
+/**
+ * Thinking headers currently stuck against the outer scroller's top edge (D95).
+ *
+ * @param thinks - the rows that stand open; a folded row has no header on the
+ *     page to hold still, and asking it would cost a style read to learn that.
+ */
 export function stuckThinkHeaders(flow: HTMLElement, scroller: Element | null, thinks: readonly HTMLElement[]): HTMLElement[] {
   if (scroller === null) return []
   const found: HTMLElement[] = []
   let scrollerTop: number | null = null
   for (let i = thinks.length - 1; i >= 0; i -= 1) {
     const think = thinks[i]
-    if (!think.hasAttribute(EXPANDED_ATTRIBUTE) || !flow.contains(think)) continue
+    if (!flow.contains(think)) continue
     // Inside a capped process body, the whole body glides as one box with the column.
     const processBody = think.closest(PROCESS_BODY_SELECTOR)
     if (processBody !== null && processBody.closest(`[${PROCESS_EXPANDED_MODE_ATTRIBUTE}]`) === null) continue

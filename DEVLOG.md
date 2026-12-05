@@ -2,6 +2,67 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.21 — 2026-12-06
+
+### 支持 0.2.3-alpha.4：子行淡入上限被宿主的列表上限顶穿
+
+从 npm 拉了 `0.2.2-rc.5` / `0.2.3-alpha.3` / `0.2.3-alpha.4` 三个版本，逐个标记对比。
+
+**alpha.3 → alpha.4 只多一个标记**：`data-session-panel-moving`（`ChatView.module.css:438` 的 `.asideSlot:has([data-session-panel-moving])`，侧栏样式钩子，与对话动效无关）。
+
+**真正的差异在工具包的结构**：
+
+```tsx
+// alpha.3  ToolCallTree.tsx:67
+<div className={clsx(css.nested, css.currentSubCall)} data-current-subcall={block.callId} inert>
+
+// alpha.4  没有这个盒子；始终渲染完整列表，并自带上限
+const SUB_CALL_LIST_LIMIT = 24        // ToolCallTree.tsx:56
+const listed = subCalls.length > SUB_CALL_LIST_LIMIT ? subCalls.slice(0, limit) : subCalls
+```
+
+而我的上限是 **12**（`SUBTOOL_FADE_LIMIT` / `SUBTOOL_EXIT_LIMIT`）。一个折叠的调用在 alpha.4 上可以一次挂载 24 个子行 → `arrived > 12` → `skip('sub-rows over the limit')` → **整批不淡入**。alpha.3 上不会（那时只画一个盒子）。
+
+注释里早就写了「宿主最多列二十四个」，常量却是 12——注释和值不一致，这就是那个 bug。
+
+### 改动
+
+一个常量 `HOST_SUB_CALL_LIST_LIMIT = 24`（注释点名 `ToolCallTree.tsx` 与版本），两个上限都从它推导。
+
+`[data-current-subcall]` 那条路径标为 **alpha.3 专用**：alpha.4 删掉了那个盒子，选择器不匹配就是一次失败匹配，代价可忽略，保留是为了仍可能运行的 alpha.3 宿主。
+
+### 验证
+
+`exit.html` 新增一例：一次挂载宿主的整份 24 行列表，必须全部淡入。
+
+- **在 12 上红**：`0 of 24 sub-rows faded`（整批被跳过）
+- **在 24 上绿**：`24 of 24`
+
+同时把一条按旧上限写的用例（14 行算拆除）改成 26 行——14 行现在是「挂载整份列表」，不是拆除。
+
+### 三个版本的契约核对
+
+| 标记 | rc.5 | alpha.3 | alpha.4 |
+| --- | --- | --- | --- |
+| `data-streaming`（reveal 容器） | yes | yes | yes |
+| `data-chat-following-tail`（follow） | yes | yes | yes |
+| `data-disclosure-row`（fold） | – | yes | yes |
+| `data-subcalls` / `data-chat-call-id` | yes | yes | yes |
+| `data-current-subcall` | – | **yes** | **–** |
+| `data-session-panel-moving` | – | – | **yes** |
+
+其余我依赖的标记三个版本完全一致；`AssistantMarkdown.tsx:150` 的 `<div className={css.root} data-streaming={streaming || undefined}>` 没变，所以 reveal / follow / fold / caret / row-skip 不需要改。
+
+### 规模与验证
+
+lib/client.js 623806 bytes；typecheck 通过；npm test 51/51；npm run test:dom **79/79** 连跑两次稳定；零引用导出 0；死 CSS 类 0。
+
+### 量过但没改
+
+- `data-session-panel-moving` 不处理（侧栏样式钩子）。
+- `data-markdown-variant` / `data-composer-card` / `data-composer-input` 不在 chat 包里（在 `ui-primitives` / `ui-conversation` / `ui-model-selection`），不是 alpha.4 的变化。
+- alpha.4 的「超过 24 行时尾部换成省略行」这个退场形状，没有在夹具里复现（需要真实宿主的分页行为）；判断依据是源码阅读，风险已记在计划里。
+
 ## 0.4.20 — 2026-12-06
 
 ### 滑行改回「跟随模型输出速度」——0.4.19 照的是早期项目的旧方案

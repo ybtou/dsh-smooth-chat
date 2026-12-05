@@ -21,20 +21,31 @@ import { motionMs } from '../../shared/motion'
  */
 const FADE_ROWS_LIMIT = 4
 /**
- * Sub-call rows arrive together when a tool card opens; a single call tree can
- * hold more than four, so they keep their own, higher ceiling instead of being
- * discarded by the ordinary limit.
+ * The most sub-call rows one mount can bring: the host's own list cap
+ * (`SUB_CALL_LIST_LIMIT = 24` in ToolCallTree.tsx, dsh-client-ui-tool
+ * 0.2.3-alpha.4, which renders `subCalls.slice(0, limit)`). Both ceilings below
+ * are this number, because a limit under it turns the biggest case into no fade
+ * at all: the whole batch is skipped as 'over the limit'.
+ *
+ * Before 0.2.3-alpha.3 the folded row showed one sub-call at a time, so twelve was
+ * generous. From alpha.3 on, a folded call can mount the whole list at once.
  */
-const SUBTOOL_FADE_LIMIT = 12
+const HOST_SUB_CALL_LIST_LIMIT = 24
+/** The fade ceiling for sub-call rows: one host mount, no more. */
+const SUBTOOL_FADE_LIMIT = HOST_SUB_CALL_LIST_LIMIT
 /** The fade the streaming answer's characters take; a block arriving beside them takes the same one. */
 const FADE_DURATION_MS = motionMs('--dsh-claude-duration-stream-fade')
 const FLOW_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
 const CALL_ROW_SELECTOR = `[${CHAT_CALL_ID_ATTRIBUTE}]`
 /**
- * The one sub-call a running program call shows while its row stands folded
- * (0.2.3-alpha): the last sub-call still at work, drawn inert. Expanding the
+ * 0.2.3-alpha.3 ONLY: the one sub-call a running program call shows while its
+ * row stands folded, the last sub-call still at work, drawn inert. Expanding the
  * row takes it away and mounts the whole list in its place, so this row both
  * arrives and leaves on its own.
+ *
+ * 0.2.3-alpha.4 removed this box and always mounts the whole `SubCallList`, so the
+ * selector matches nothing there: one failed match per node, and the path stays
+ * for the alpha.3 host rather than being deleted.
  */
 const CURRENT_SUBCALL_SELECTOR = '[data-current-subcall]'
 /**
@@ -48,13 +59,8 @@ const isSubCall = (node: Element, parent: Element | null) =>
 const EXIT_ATTR = 'data-dsh-claude-exit'
 /** The most rows one batch may take away and still count as departures; more is a teardown. */
 const EXIT_ROWS_LIMIT = 4
-/**
- * Sub-call rows leave together when a call finishes, and one call tree can hold
- * far more than four (the host lists up to twenty-four of them). They keep their
- * own ceiling for the same reason arrivals do: the ordinary limit would read a
- * finished call as a teardown and put nothing back.
- */
-const SUBTOOL_EXIT_LIMIT = 12
+/** The departure ceiling for sub-call rows: the same one host mount. */
+const SUBTOOL_EXIT_LIMIT = HOST_SUB_CALL_LIST_LIMIT
 
 /**
  * A block the host adds to a process group that already stands fades in: the

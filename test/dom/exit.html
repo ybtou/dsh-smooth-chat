@@ -47,6 +47,15 @@ function callRow(subCalls = 2) {
   return { row, list, children: [...list.children] }
 }
 
+// Which elements this module faded: the fade is an opacity animation, and the
+// only thing that starts one is the module (the stylesheet animates nothing).
+const fadedNodes = new WeakSet()
+const realAnimate = Element.prototype.animate
+Element.prototype.animate = function (frames, timing) {
+  if (Array.isArray(frames) && frames.some(item => item !== null && typeof item === 'object' && 'opacity' in item)) fadedNodes.add(this)
+  return realAnimate.call(this, frames, timing)
+}
+
 const stop = installChatRise()
 
 /**
@@ -152,9 +161,11 @@ const putBack = (list, node) => new Promise((resolve) => {
 }
 
 // 5a. A teardown past the sub-row ceiling still puts nothing back: a session
-// switch takes more rows than one fade is worth.
+// switch takes more rows than one fade is worth. The ceiling is the host's own
+// list cap (24), so a teardown has to be past that: a folded call mounting its
+// whole list is an arrival, not a teardown.
 {
-  const { children } = callRow(14)
+  const { children } = callRow(26)
   for (const child of children) child.remove()
   await settle()
   const anyBack = children.some(child => child.isConnected)
@@ -281,6 +292,37 @@ const putBack = (list, node) => new Promise((resolve) => {
     name: 'a row that arrives fades in and stays',
     ok: fresh.isConnected && !fresh.hasAttribute('data-dsh-claude-exit') && opacity <= 1,
     detail: `connected ${fresh.isConnected}, exit mark ${fresh.hasAttribute('data-dsh-claude-exit')}, opacity ${opacity}`,
+  })
+}
+
+// The host's own sub-call list cap is 24 (`SUB_CALL_LIST_LIMIT` in
+// ToolCallTree.tsx, 0.2.3-alpha.4). A fade ceiling under it skips the whole
+// batch as 'over the limit' and none of the rows fades, which is exactly the
+// biggest case a reader meets: a folded call that mounted its whole list.
+{
+  const host = document.getElementById('root')
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:big')
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  const subs = []
+  for (let i = 0; i < 24; i += 1) {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:big.' + i)
+    child.textContent = 'sub ' + i
+    list.append(child)
+    subs.push(child)
+  }
+  row.append(list)
+  host.append(row)
+  await settle()
+  const faded = subs.filter(child => fadedNodes.has(child)).length
+  cases.push({
+    name: 'the whole sub-call list the host can mount (24 rows) fades',
+    ok: faded === 24,
+    detail: faded + ' of 24 sub-rows faded',
   })
 }
 

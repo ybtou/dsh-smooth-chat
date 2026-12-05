@@ -100,10 +100,17 @@ export const ASSISTANT_STEP_KIND = 'assistant-step'
  */
 export const PROCESS_ROW_SELECTOR = `${PROCESS_CONTENT_SELECTOR} > [${FLOW_KIND_ATTRIBUTE}]`
 /**
- * A nested tool-call row rendered inside an expanded tool card's body (the host
- * renders it under `[data-subcalls]`, each call wrapped in `[data-chat-call-id]`).
+ * One tool call's row; a nested sub-call's row carries it too.
+ *
+ * A sub-call row is a `[data-chat-call-id]` row inside another one. The host
+ * marks the list itself with `data-subcalls` for an ordinary tool card, but a
+ * program call (`classifyTool === 'code'`, 0.2.3-alpha.3) nests its rows in an
+ * unmarked wrapper, and a row the host has unmounted no longer matches a
+ * selector that names its parent at all — so the nesting is what tells it.
  */
-export const SUBTOOL_ROW_SELECTOR = '[data-subcalls] [data-chat-call-id]'
+export const CHAT_CALL_ID_ATTRIBUTE = 'data-chat-call-id'
+/** The list an ordinary tool card holds its sub-calls in. */
+export const SUBCALLS_SELECTOR = '[data-subcalls]'
 /**
  * The assistant step outside the turn's process. A running turn marks its answer
  * as a process member too, so this matches the process-closing answer only after the turn ends.

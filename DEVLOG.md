@@ -2,6 +2,32 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.2.0 — 2026-12-05
+
+### 子工具行消失时没有淡出
+
+真机（0.2.3-alpha.3，Tauri）：工具卡片里的子调用行由上一级自动显隐，出现有淡入，消失是瞬间没的。
+
+读了 npm 上的 `@deepseek-ai/dsh-client-ui-tool@0.2.3-alpha.3`：子调用列表是**条件渲染**的——`subCallRows = block.subCalls.length > 0 ? <SubCallList/> : null`，列表消失就是 React 卸载。观察者看到 `removedNodes` 时节点已经脱离文档，没有东西可以淡出。上游与兄弟仓库都只做过到达淡入，没有做过卸载退场（`chat-rise` 只处理 `addedNodes`），所以这是新写的一条路。
+
+改动（`chat-rise.ts`）：
+
+- **退场**：`removedNodes` 里的一行被放回它原来的位置（`record.nextSibling`，next 也走了就用 `previousSibling`），标上 quiet 与 `data-dsh-claude-exit`，在同一个 240ms 里淡出并把高度、内外边距收到 0，结束或被取消时移除。高度一起收，底下的行才不会在它消失的那一帧跳上去。
+- **判据换成版本无关的**：0.2.3-alpha.3 里 `classifyTool(toolName) === 'code'` 的 program call 把子调用行放在 `clsx(nested, rows)` 的 div 里，**没有 `data-subcalls` 标记**，原来的 `[data-subcalls] [data-chat-call-id]` 会漏掉它们。改为「一个 `[data-chat-call-id]` 行，祖先里还有另一个 `[data-chat-call-id]`」；卸载的节点祖先链已断，用 `record.target` 判。
+- **不做的**：批量拆除（一批超过 4 行）不放回；所在容器正在滚动收起（`data-dsh-claude-rolling`）不放回；放回后量不到高度（它原本就在隐藏处）立刻移除；父节点自己也被卸载（会话切换）不放回。
+
+### 验证
+
+`test/dom/exit.html`（新页面，9 例）：卸载的子调用行放回、淡出、移除；它上面的行不动；隐藏列表里的行不放回；整个列表卸载按一块放回；批量拆除不放回；program call 的嵌套行放回；顶层 call 行不被当成子调用；容器滚动收起时不放回；到达的行照旧淡入。
+
+- `lib/client.js` 200375 bytes；typecheck 通过；零引用导出 0；`npm test` 6/6；`npm run test:dom` 27/27。
+- 真机确认待用户反馈。
+
+### 量过但没改
+
+- 0.2.3-alpha.3 的 `SubCallList` 有 `SUB_CALL_LIST_LIMIT`：只列前 N 条，其余折成一行 `[data-subcalls-omitted]`（点一下翻倍）。那一行是普通 div，不带 `data-chat-call-id`，所以它的出现与消失都不淡入淡出——它是个按钮，读者点它才展开，不属于「自动显隐」。
+- 退场是把节点**放回 React 管的父节点**里。React 按引用增删子节点，多一个它不认识的节点不会让 `removeChild`/`insertBefore` 出错；夹具里没有真 React，**没有在真机上验证过 React 与放回节点的共存**。若真机上看到列表错位或重复行，把 `#smooth-chat-off=chatRise` 关掉即可定位。
+
 ## 0.1.3 — 2026-12-05
 
 ### 展开时整列被下拉，顶部留出大片空白

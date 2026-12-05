@@ -1,0 +1,198 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chat rise: a row the host unmounts fades out</title>
+<style>
+  .call { padding: 6px 0; }
+  .sub { padding: 4px 0 4px 22px; height: 28px; }
+  [hidden] { display: none; }
+</style>
+<div id="root"></div>
+<script src="./exit.js"></script>
+<script>
+const { installChatRise, CHAT_ROLLING_ATTR, QUIET_ATTR } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const run = async () => {
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+/** One batch of the bus's own observer, plus the frames it takes to paint. */
+const settle = async () => { await sleep(60); await frame(); await frame() }
+
+/** A tool card the way ToolCallTree renders it: a call row holding a sub-call list. */
+function callRow(subCalls = 2) {
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:1')
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  for (let i = 0; i < subCalls; i += 1) {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:1.' + i)
+    child.textContent = 'sub call ' + i
+    list.append(child)
+  }
+  row.append(list)
+  document.getElementById('root').replaceChildren(row)
+  return { row, list, children: [...list.children] }
+}
+
+const stop = installChatRise()
+
+// 1. A sub-call row the host unmounts is put back, fades, and is gone.
+{
+  const { list, children } = callRow(2)
+  const leaving = children[1]
+  const height = leaving.getBoundingClientRect().height
+  leaving.remove()
+  await settle()
+  const back = leaving.isConnected
+  const marked = leaving.hasAttribute(QUIET_ATTR) && leaving.hasAttribute('data-dsh-claude-exit')
+  const opacityMid = back ? Number(getComputedStyle(leaving).opacity) : null
+  const heightMid = back ? leaving.getBoundingClientRect().height : null
+  await sleep(420)
+  cases.push({
+    name: 'an unmounted sub-call row is put back, fades, and is gone',
+    ok: back && marked && opacityMid !== null && opacityMid > 0 && opacityMid < 1 && heightMid < height && !leaving.isConnected,
+    detail: `back ${back}, marked ${marked}, opacity ${opacityMid}, height ${heightMid} of ${height}, connected after ${leaving.isConnected}`,
+  })
+}
+
+// 2. The row it stood before keeps its place while the row leaves.
+{
+  const { list, children } = callRow(2)
+  const first = children[0]
+  const before = first.getBoundingClientRect().top
+  children[1].remove()
+  await settle()
+  const mid = first.getBoundingClientRect().top
+  await sleep(420)
+  const after = first.getBoundingClientRect().top
+  cases.push({
+    name: 'the row above does not jump while the row below it leaves',
+    ok: Math.abs(mid - before) < 0.5 && Math.abs(after - before) < 0.5,
+    detail: `before ${before}, during ${mid}, after ${after}`,
+  })
+}
+
+// 3. A row removed from a place that is hidden now is not put back.
+{
+  const { row, list, children } = callRow(1)
+  list.hidden = true
+  await settle()
+  const leaving = children[0]
+  leaving.remove()
+  await settle()
+  cases.push({
+    name: 'a row removed from a hidden list is not put back',
+    ok: !leaving.isConnected,
+    detail: `connected ${leaving.isConnected}`,
+  })
+}
+
+// 4. A whole list unmounted is one departure, not one per row.
+{
+  const { row, list } = callRow(2)
+  list.remove()
+  await settle()
+  const back = list.isConnected
+  await sleep(420)
+  cases.push({
+    name: 'an unmounted sub-call list is put back as one block',
+    ok: back && !list.isConnected,
+    detail: `back ${back}, connected after ${list.isConnected}`,
+  })
+}
+
+// 5. A teardown (more rows than one fade is worth) puts nothing back.
+{
+  const { row, list, children } = callRow(6)
+  for (const child of children) child.remove()
+  await settle()
+  const anyBack = children.some(child => child.isConnected)
+  cases.push({
+    name: 'a teardown of many rows puts nothing back',
+    ok: !anyBack,
+    detail: `rows back ${children.filter(child => child.isConnected).length}`,
+  })
+}
+
+// 5b. A program call nests its sub-calls in a wrapper the host does not mark
+// (0.2.3-alpha.3): the nesting is what tells a sub-call row, not data-subcalls.
+{
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:2')
+  const nested = document.createElement('div')
+  nested.className = 'nested rows'
+  const child = document.createElement('div')
+  child.className = 'sub'
+  child.setAttribute('data-chat-call-id', 'call:2.0')
+  child.textContent = 'program sub call'
+  nested.append(child)
+  row.append(nested)
+  document.getElementById('root').replaceChildren(row)
+  await settle()
+  child.remove()
+  await settle()
+  const back = child.isConnected
+  await sleep(420)
+  cases.push({
+    name: 'a program call\'s nested sub-call row is put back and fades',
+    ok: back && !child.isConnected,
+    detail: `back ${back}, connected after ${child.isConnected}`,
+  })
+}
+
+// 5c. A top-level call row is not a sub-call: it is not put back when it leaves.
+{
+  const { row } = callRow(1)
+  row.remove()
+  await settle()
+  cases.push({
+    name: 'a top-level call row is not treated as a sub-call',
+    ok: !row.isConnected,
+    detail: `connected ${row.isConnected}`,
+  })
+}
+
+// 6. A row removed while its container rolls shut is left alone.
+{
+  const { row, list, children } = callRow(2)
+  row.setAttribute(CHAT_ROLLING_ATTR, '')
+  children[1].remove()
+  await settle()
+  cases.push({
+    name: 'a row removed while its container rolls shut is not put back',
+    ok: !children[1].isConnected,
+    detail: `connected ${children[1].isConnected}`,
+  })
+}
+
+// 7. A row that arrives is not mistaken for a departure.
+{
+  const { list } = callRow(1)
+  const fresh = document.createElement('div')
+  fresh.className = 'sub'
+  fresh.setAttribute('data-chat-call-id', 'call:1.9')
+  fresh.textContent = 'fresh'
+  list.append(fresh)
+  await settle()
+  const opacity = Number(getComputedStyle(fresh).opacity)
+  await sleep(420)
+  cases.push({
+    name: 'a row that arrives fades in and stays',
+    ok: fresh.isConnected && !fresh.hasAttribute('data-dsh-claude-exit') && opacity <= 1,
+    detail: `connected ${fresh.isConnected}, exit mark ${fresh.hasAttribute('data-dsh-claude-exit')}, opacity ${opacity}`,
+  })
+}
+
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String(error && error.stack || error) }] } })
+  .then(() => {
+    stop()
+    const failed = cases.filter(item => !item.ok)
+    window.__result = { total: cases.length, failed: failed.length, cases }
+    document.title = failed.length === 0 ? 'PASS' : 'FAIL'
+  })
+</script>

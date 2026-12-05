@@ -1,11 +1,14 @@
 import {
+  CHAT_CALL_ID_ATTRIBUTE,
   DISCLOSURE_ROW_SELECTOR,
   FLOW_KIND_ATTRIBUTE,
+  PROCESS_CONTENT_SELECTOR,
   PROCESS_GROUP_SELECTOR,
   PROCESS_ROW_SELECTOR,
-  SUBTOOL_ROW_SELECTOR,
+  SUBCALLS_SELECTOR,
 } from '@dsh-smooth-chat/contracts/dom'
 import { subscribeMutations } from '@dsh-smooth-chat/engine/bus'
+import { CHAT_ROLLING_ATTR, QUIET_ATTR } from '../../constants'
 import { keepMotionEngine } from '../../core/motion-engine'
 import { fadeInKeyframes } from '../../shared/fade'
 import { motionMs } from '../../shared/motion'
@@ -18,24 +21,45 @@ import { motionMs } from '../../shared/motion'
  */
 const FADE_ROWS_LIMIT = 4
 /**
- * Subtool rows (nested tool calls under `[data-subcalls]`) arrive together when
- * a tool card opens; a single call tree can hold more than four, so they keep
- * their own, higher ceiling instead of being discarded by the ordinary limit.
+ * Sub-call rows arrive together when a tool card opens; a single call tree can
+ * hold more than four, so they keep their own, higher ceiling instead of being
+ * discarded by the ordinary limit.
  */
 const SUBTOOL_FADE_LIMIT = 12
 /** The fade the streaming answer's characters take; a block arriving beside them takes the same one. */
 const FADE_DURATION_MS = motionMs('--dsh-claude-duration-stream-fade')
 const FLOW_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}]`
+const CALL_ROW_SELECTOR = `[${CHAT_CALL_ID_ATTRIBUTE}]`
+/**
+ * A sub-call row: a call row inside another one. `parent` is the element the
+ * row hangs from — its own `parentElement` while it stands, the record's target
+ * once the host has unmounted it and that chain is gone.
+ */
+const isSubCall = (node: Element, parent: Element | null) =>
+  node.matches(CALL_ROW_SELECTOR) && parent !== null && parent.closest(CALL_ROW_SELECTOR) !== null
+/** On a row this module put back to leave: the arrival path leaves it alone. */
+const EXIT_ATTR = 'data-dsh-claude-exit'
+/** The most rows one batch may take away and still count as departures; more is a teardown. */
+const EXIT_ROWS_LIMIT = 4
 
 /**
  * A block the host adds to a process group that already stands fades in: the
  * rows of the group's body, and the block a tool call brings into its own row.
  * Both take the streaming fade, so a row and the text beside it arrive alike.
+ *
+ * And a block the host takes away fades out. `ToolCallTree` renders a call's
+ * sub-calls only while the call has them, so a finished call's rows leave by
+ * being unmounted: by the time the observer hears of it there is nothing left to
+ * animate. The row goes back where it was for the length of the fade and leaves
+ * by fading while its height closes, so the rows below it do not jump when it is
+ * finally taken away.
  */
 export function install(): () => void {
   return keepMotionEngine(null, () => {
     /** Blocks already faded: a host that re-renders one in place must not fade it again. */
     const faded = new WeakSet<Element>()
+    /** Rows this module put back to leave; a re-insertion must not be read as an arrival. */
+    const exiting = new WeakSet<Element>()
 
     const fade = (node: HTMLElement) => {
       if (faded.has(node)) return
@@ -54,17 +78,91 @@ export function install(): () => void {
       && node.querySelector(DISCLOSURE_ROW_SELECTOR) !== null
       && (node.textContent ?? '').trim().length > 0
 
+    /** Where a removed row stood, as the record still remembers it. */
+    const placeOf = (record: MutationRecord, parent: Element) => {
+      const next = record.nextSibling
+      if (next !== null && next.parentNode === parent) return next
+      // Its next sibling left in the same batch: the row before it is the only anchor left.
+      const previous = record.previousSibling
+      return previous !== null && previous.parentNode === parent ? previous.nextSibling : null
+    }
+
+    /**
+     * Put an unmounted row back for the length of the fade.
+     *
+     * @param node - the row the host removed.
+     * @param parent - the element it was removed from, still in the document.
+     * @param before - the node it stood before, or null for the end.
+     */
+    const exit = (node: HTMLElement, parent: Element, before: Node | null) => {
+      // A roll in flight is closing the box this row stood in; a row put back
+      // there would push the closing door open again.
+      if (exiting.has(node) || !parent.isConnected) return
+      if (parent.closest(`[${CHAT_ROLLING_ATTR}], [${EXIT_ATTR}]`) !== null) return
+      exiting.add(node)
+      faded.add(node)
+      node.setAttribute(QUIET_ATTR, '')
+      node.setAttribute(EXIT_ATTR, '')
+      parent.insertBefore(node, before)
+      const height = node.getBoundingClientRect().height
+      // It stood in a place that is hidden now (a collapsed body, a closed card):
+      // there is nothing on screen to fade.
+      if (!(height > 0)) {
+        node.remove()
+        return
+      }
+      const style = getComputedStyle(node)
+      node.style.overflow = 'hidden'
+      node.style.boxSizing = 'border-box'
+      const leaving = node.animate(
+        [
+          {
+            opacity: 1,
+            height: `${height}px`,
+            marginTop: style.marginTop,
+            marginBottom: style.marginBottom,
+            paddingTop: style.paddingTop,
+            paddingBottom: style.paddingBottom,
+          },
+          { opacity: 0, height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
+        ],
+        { duration: FADE_DURATION_MS, easing: 'linear', fill: 'forwards' },
+      )
+      // Both ends take the row out: a cancelled animation leaves the element
+      // pinned at its last keyframe forever otherwise.
+      const done = () => { node.remove() }
+      leaving.onfinish = done
+      leaving.oncancel = done
+    }
+
     const onRecords = (records: MutationRecord[]) => {
       const mounted = new Set<Element>()
       const arrived: HTMLElement[] = []
       const subArrived: HTMLElement[] = []
+      const departed: { node: HTMLElement, parent: Element, before: Node | null }[] = []
       for (const record of records) {
+        // A departure: the host unmounted a row that stood in the transcript.
+        if (record.removedNodes.length > 0 && record.target instanceof Element && record.target.isConnected) {
+          const parent = record.target
+          // A removed row no longer matches the selectors that name its parent,
+          // so the row's own mark and the element it left are what tell it.
+          for (const node of record.removedNodes) {
+            if (!(node instanceof HTMLElement)) continue
+            const isRow = node.matches(SUBCALLS_SELECTOR)
+              || isSubCall(node, parent)
+              || (parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))
+            if (!isRow) continue
+            departed.push({ node, parent, before: placeOf(record, parent) })
+          }
+        }
         for (const node of record.addedNodes) {
           if (!(node instanceof Element)) continue
+          // A row this module put back is leaving, not arriving.
+          if (node.closest(`[${EXIT_ATTR}]`) !== null) continue
           if (node.matches(PROCESS_GROUP_SELECTOR)) mounted.add(node)
           for (const group of node.querySelectorAll(PROCESS_GROUP_SELECTOR)) mounted.add(group)
           if (!(node instanceof HTMLElement)) continue
-          if (node.matches(SUBTOOL_ROW_SELECTOR)) {
+          if (isSubCall(node, node.parentElement)) {
             subArrived.push(node)
             continue
           }
@@ -77,10 +175,10 @@ export function install(): () => void {
             continue
           }
           for (const row of node.querySelectorAll<HTMLElement>(
-            `${PROCESS_ROW_SELECTOR}, ${SUBTOOL_ROW_SELECTOR}`,
+            `${PROCESS_ROW_SELECTOR}, ${CALL_ROW_SELECTOR}`,
           )) {
-            if (row.matches(SUBTOOL_ROW_SELECTOR)) subArrived.push(row)
-            else arrived.push(row)
+            if (isSubCall(row, row.parentElement)) subArrived.push(row)
+            else if (row.matches(PROCESS_ROW_SELECTOR)) arrived.push(row)
           }
         }
       }
@@ -100,6 +198,11 @@ export function install(): () => void {
           if (group !== null && mounted.has(group)) continue
           fade(node)
         }
+      }
+      // A teardown (a session switch, a card closed whole) takes more rows than
+      // one fade is worth: nothing is put back then.
+      if (departed.length > 0 && departed.length <= EXIT_ROWS_LIMIT) {
+        for (const { node, parent, before } of departed) exit(node, parent, before)
       }
     }
 

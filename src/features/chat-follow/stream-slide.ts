@@ -112,14 +112,29 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const settling = () => !streaming() && performance.now() - streamEndedAt <= GLIDE_SETTLE_MS
 
+  /**
+   * What this follow saw, for a reader chasing a jump. Every refusal is counted
+   * at the guard that made it: a column that moved without a slide looks exactly
+   * like a column that was slid and landed in one frame.
+   */
+  const tally = {
+    reports: 0,
+    /** The largest single position write, in px: past GLIDE_MAX_WRITE_PX nothing is slid. */
+    movedMax: 0,
+    movedSum: 0,
+    slides: 0,
+    refused: { wide: 0, reader: 0, folding: 0, reduced: 0, submitting: 0, idle: 0, noTail: 0, zero: 0 },
+  }
+  ;(globalThis as { __dshSmoothChatFollow?: typeof tally }).__dshSmoothChatFollow = tally
+
   /** Whether this write is slid: the streaming mark is the gate. */
   const slideWanted = (flow: HTMLElement, moved: number) => {
     // The reader's animation choice means "no animation": nothing to slide.
-    if (motionReduced()) return false
+    if (motionReduced()) { tally.refused.reduced += 1; return false }
     // The reader's own message is taking its place: the host's jump to it
     // stands, and an entrance measured against the row's own box — the flight's
     // landing — would be moved by a slide's offset.
-    if (submissionHeld()) return false
+    if (submissionHeld()) { tally.refused.submitting += 1; return false }
     // A write arriving while the slide still runs belongs to the same follow,
     // even when the mark has just gone: the host's last write of a stream is
     // the one that shrinks the column, and standing down there drops the offset
@@ -127,16 +142,17 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // A write arriving just after the mark goes is still the answer's own: the
     // host settles the finished table with one shrink, and standing down there
     // lands that shrink in a single frame.
-    if (!streaming() && !slide.running() && !settling()) return false
-    if (readerAway()) return false
-    if (foldBusy()) return false
+    if (!streaming() && !slide.running() && !settling()) { tally.refused.idle += 1; return false }
+    if (readerAway()) { tally.refused.reader += 1; return false }
+    if (foldBusy()) { tally.refused.folding += 1; return false }
     // A shrink is the answer's own even when the mark has gone: the frame that
     // ends the stream still carries it, and the follow mark is dropped first.
     if (moved < 0) return true
     // The host's own mark that it follows the end, an attribute read: without
     // it this frame's growth was not pinned, and sliding would move content
     // that never went up.
-    return flow.closest(FOLLOWING_TAIL_SELECTOR) !== null
+    if (flow.closest(FOLLOWING_TAIL_SELECTOR) === null) { tally.refused.noTail += 1; return false }
+    return true
   }
 
   /**
@@ -261,6 +277,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // Sibling rows can change the pin by less or more than the column grew.
     // Compensate the host's actual position write, not only the column's delta.
     const moved = lastScrollTop === null || scrollTop === null ? 0 : scrollTop - lastScrollTop
+    tally.reports += 1
+    tally.movedSum += Math.abs(moved)
+    if (Math.abs(moved) > tally.movedMax) tally.movedMax = Math.abs(moved)
     lastScrollTop = scrollTop
     lastReaderRevision = revision
     holdCheck()
@@ -279,13 +298,14 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // The reader's own travel is the reader's: a slide would answer it as if the
     // host had pinned this growth, and land the content away from the finger.
     if (readerMoved) return
-    if (moved === 0) return
+    if (moved === 0) { tally.refused.zero += 1; return }
     if (baseline) return
     // A write wider than any slide answers is a reposition or an expansion, not
     // a piece of the answer: it stands, and the slide it interrupts is dropped
     // with it. Sliding it would draw the column hundreds of pixels below its
     // place, and the gap that opens above the first row is exactly that.
     if (Math.abs(moved) > GLIDE_MAX_WRITE_PX) {
+      tally.refused.wide += 1
       slide.stop()
       return
     }
@@ -304,6 +324,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       grewAt = at
     }
     if (!slideWanted(flow, moved)) return
+    tally.slides += 1
     startSlide(flow, scroller, moved)
   }
 

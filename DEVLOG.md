@@ -2,6 +2,36 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.12 — 2026-12-05
+
+### 淡入已证明无问题；把「不平滑滚动」的怀疑对象也变成数字
+
+用户给的完整计数：
+
+```
+{batches:147, overloaded:0, skips:{yielded:0, firstSight:0, burst:0,
+  rewrite:0, noRanges:0, noAlign:0, tooMany:0}}
+```
+
+**147 批，七个跳过计数全为 0。** 也就是说：每一批新字符都真的淡入了，引擎没有在任何一处放弃。
+
+这条结论很重要，它把「淡入」整条线索关掉了。剩下的只能是位置：内容成串到达时，宿主的钉底把列在一帧里推上去，而跟随滑动没有接住。
+
+### follow 的同款计数
+
+`window.__dshSmoothChatFollow` 现在记录：
+
+- `reports` —— 尺寸报告次数（滑动的驱动源）；
+- `movedMax` / `movedSum` —— 单次位置写入的最大值与总和。**这是关键**：`GLIDE_MAX_WRITE_PX = 320`，超过它的写入被整条拒绝，列直接跳；
+- `slides` —— 真正开始的滑动次数；
+- `refused` —— 每一条拒绝的原因，各一个计数：`wide`（写入太宽）/ `reader`（读者握着）/ `folding`（折叠中）/ `reduced`（关了动画）/ `submitting`（自己的消息在落位）/ `idle`（不在流式）/ `noTail`（宿主没标跟随）/ `zero`（这一帧没有位置写入）。
+
+`refused.wide` 与 `movedMax` 一起看，就能判断「成串到达」是不是因为一次写入太宽而被整条拒绝。
+
+### 规模与验证
+
+lib/client.js 622946 bytes；typecheck 通过；npm test 29/29；npm run test:dom 77/77；零引用导出 0。
+
 ## 0.4.11 — 2026-12-05
 
 ### 把扫描里每一个静默跳过都记数

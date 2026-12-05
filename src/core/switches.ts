@@ -8,9 +8,13 @@
  * reader's own preference. The key is the package's, so no other package's table
  * collides with it.
  *
- * They live in `core/` rather than beside the panel that draws them: `install.ts`
- * reads them to decide which features run, and a feature's gate is not the
- * panel's property.
+ * They live in `core/` rather than beside a panel: `install.ts` reads them to
+ * decide which features run, and a feature's gate is not a panel's property.
+ *
+ * Nothing in the plugin writes them any more — the settings page that did was
+ * removed with the model seat. The subscription below stays because two features
+ * stand down and back up on it, and it is the seam a page would write through if
+ * one comes back; until then the switches are read from storage once per install.
  */
 import { PACKAGE_NAME } from '@dsh-smooth-chat/contracts/package'
 
@@ -78,28 +82,8 @@ export function readMotion(): MotionSettings {
   return next
 }
 
-/** Write a patch, tell every listener, and answer the switches as they stand. */
-export function writeMotion(patch: Partial<MotionSettings>) {
-  const next = { ...readMotion(), ...patch }
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // A write that cannot be kept still applies for this page: the listeners
-    // below are what makes the switch act now.
-  }
-  for (const listener of listeners) listener(next)
-  return next
-}
-
 /** Hear every switch that moves; @returns unsubscribe. */
 export function subscribeMotion(listener: (next: MotionSettings) => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
-}
-
-/** The kit the settings page reads: the same module, shaped for the props. */
-export const motionSettingsKit = {
-  read: readMotion,
-  write: writeMotion,
-  subscribe: subscribeMotion,
 }

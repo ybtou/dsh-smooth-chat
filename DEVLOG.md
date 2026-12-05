@@ -2,6 +2,42 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.26 — 2026-12-06
+
+### 第 3、4 步：清掉因删除而变死的代码与令牌
+
+§4 的四类引用逐个查过，删的都是「全仓没有任何文件提起它」的：
+
+| 删掉的 | 依据 |
+| --- | --- |
+| `src/contracts/slots.ts`（17 个导出） | 17 个全部零外部引用，整文件死 |
+| `src/shared/model-labels.ts`（`MODEL_EFFORT_DEFAULT` / `_NONE`） | 只给已删的滑块用 |
+| `src/shared/page-visibility.ts`（`pageHidden` / `subscribePageHidden`） | 唯一消费者是已删的 effort 字段 |
+| `engine/dom.ts` 的 `buildElement` / `setAttributeIfChanged` | 只给已删的面板用 |
+| `shared/motion.ts` 的 `withoutTransition` | 同上 |
+| `core/switches.ts` 的 `writeMotion` 与监听集合 | 设置页是唯一写入方 |
+| `theme/tokens.ts` 的 31 个令牌 + 空 `PAGE` + `ROOT_TOKENS` | 逐一 grep 确认无人解析 |
+
+### 两个判断，说清理由
+
+- **`subscribeMotion` 留着**（`install.ts` 与 `reasoning-fold.ts` 靠它让特性随开关装卸）。它现在是「有订阅读者、没有写入者」的状态，注释里写明了：写入的界面随模型座位一起删了，这条订阅是将来若再有界面时的接缝；在那之前开关只在安装时从存储读一次。
+- **令牌从 45 降到 14**，剩下的 14 个每一个都 grep 到了消费者（`caret.css`、`fold-motion.css`、`send-shape.ts`、`glide/wait.ts`、`slide/params.ts`、`chat-rise.ts`、`reveal-params.ts` 等）。删掉的 31 个原本只服务于滑块、卡片、厂商标识与设置页。
+
+### 规模与验证
+
+| | 0.4.25 | 现在 | 0.4.24（删之前） |
+| --- | --- | --- | --- |
+| `lib/client.js` | 258694 B | **255613 B** | 623792 B |
+| 令牌 | 45 | **14** | 45 |
+| `npm test` | 37 | 37 | 51 |
+| `npm run test:dom` | 54 | 54 | 82 |
+
+typecheck 通过；零引用导出 **0**；未解析令牌 **0**；死 CSS 类 0。
+
+### 整轮删除的合计
+
+`lib/client.js` **623792 → 255613 字节（-59.0%）**，特性 9 → 8，源文件减 31 个。
+
 ## 0.4.25 — 2026-12-06
 
 ### 第 2 步：删掉重绘模型选择器、推理等级滑块与强调色，以及设置页

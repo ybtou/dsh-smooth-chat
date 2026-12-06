@@ -2,6 +2,75 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.15-ci — 2026-12-07 (branch `ci`)
+
+### 子行退场的一闪一闪与卡顿：四处缺陷，两处直接成因
+
+用户反馈：一闪一闪地向上滑到顶部，同时严重卡顿。排查出四处，都不是「调参」能解决的。
+
+### 缺陷 1：`[data-current-subcall]` 不是退休行（一闪的成因）
+
+它是 alpha.3 里**运行中子调用的临时包裹**。宿主每次运行中的调用状态变化都会重建这个盒子，而我把它当成了退场行：
+
+```ts
+const folded = node.matches(CURRENT_SUBCALL_SELECTOR) || …
+const sub = folded || isSubCall(node, parent)
+```
+
+**每次重渲染都产出一个幽灵。** 多个幽灵叠在同一处，就是「一闪一闪」。
+
+修：采集时直接跳过它——它没有退休，只是被重建。
+
+### 缺陷 2：`top` 没有边界（向上滑到顶部的成因）
+
+```ts
+ghost.style.top = `${anchorRect.top - height}px`
+```
+
+行滚到视口上方时 `anchorRect.top` 变小，`top` 变成负数或接近 0：幽灵**画在窗口顶部，然后继续向上滑 12px**。
+
+修：只有锚点**在视口内**才画幽灵；离开视口的行没有可淡出的位置。
+
+### 缺陷 3：每个幽灵一次整页强制布局（卡顿的成因）
+
+```ts
+document.body.append(ghost)
+const height = ghost.getBoundingClientRect().height   // ← 整页同步重排
+```
+
+这在 MutationObserver 里执行，也就是**宿主的提交过程中**；加上 `will-change` 给每个幽灵建一个合成层。
+
+修：**不再量高度**。用 `translateY(-100%)` 让元素自己把自己的高度算进去：
+
+```ts
+[{ transform: 'translateY(-100%)', opacity: 1 },
+ { transform: `translateY(calc(-100% - ${EXIT_RISE_PX}px))`, opacity: 0 }]
+```
+
+`will-change` 也去掉——`animate()` 本身就会在动画期间提升图层。
+
+### 缺陷 4：幽灵脱离宿主的 CSS 作用域
+
+挂在 `document.body` 上，克隆内容里的 `.markdown` 等样式不生效，折行与尺寸跟着变。这一条只记录，**没有修**：要修得把幽灵挂到 transcript 容器里，而那会让它重新参与布局，与「不占位」的前提冲突。
+
+### 反向验证（`test/dom/sub-exit.html`，5 例）
+
+| 去掉的护栏 | 报错 |
+| --- | --- |
+| 跳过 `[data-current-subcall]` | `✖ the running wrapper is not faded — 1 ghost(s) for the running box` |
+| 视口判断 | `✖ a row that left off screen gets no ghost — 1 ghost(s) for a row above the viewport` |
+
+两条都精确复现了用户描述的现象。改回 → 95/95。
+
+### 夹具的两次自我修正
+
+1. 第一版把 `[data-current-subcall]` 当被测行——修复后它不再产幽灵，用例红了，是**正确的红**；
+2. 第二版改成普通子调用行，仍然不产幽灵——因为 `isSubCall` 要求父链里有**父调用行**（`data-chat-call-id`），真实宿主是 `call-row > … > [data-subcalls] > call-row`，而我的夹具缺了外层。补上才测到真路径。
+
+### 规模与验证
+
+lib/client.js 311314 → **311657** bytes；typecheck 通过；npm test **40/40**；npm run test:dom **95/95**（用例从 4 条改为 5 条）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.14-ci — 2026-12-07 (branch `ci`)
 
 ### 子工具行的退场上滑淡出加回来了——不再占位，只在 alpha.3

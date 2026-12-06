@@ -243,6 +243,12 @@ export function install(): () => void {
       const boxRect = parent.getBoundingClientRect()
       if (boxRect.width <= 0) { skip('exitSub: nothing to draw'); return false }
       const anchorRect = anchor.getBoundingClientRect()
+      // Only a row that was on screen gets a ghost. A row that left while out of
+      // view (scrolled past, or the whole block replaced) has nowhere to fade from:
+      // placed by numbers taken from an off-screen anchor it lands at the top of the
+      // window and slides further up, which is the flicker this guard stops.
+      const top = after !== null ? anchorRect.top : anchorRect.bottom
+      if (top < 0 || top > window.innerHeight) { skip('exitSub: the row left off screen'); return false }
       const ghost = node.cloneNode(true) as HTMLElement
       ghost.setAttribute(EXIT_ATTR, '')
       ghost.setAttribute(QUIET_ATTR, '')
@@ -251,20 +257,18 @@ export function install(): () => void {
         'position:fixed',
         `left:${boxRect.left}px`,
         `width:${boxRect.width}px`,
-        'top:0',
+        // Its own height places its top edge, through `translateY(-100%)` in the
+        // keyframes: a height measured after the append would be a forced layout of
+        // the whole page for every departing row, inside the host's own commit.
+        `top:${top}px`,
         'margin:0',
         'pointer-events:none',
-        'will-change:transform,opacity',
       ].join(';')
       document.body.append(ghost)
-      // Its own height places its top edge: above the row that took its place, or
-      // below the last row when it was the one that left.
-      const height = ghost.getBoundingClientRect().height
-      ghost.style.top = `${after !== null ? anchorRect.top - height : anchorRect.bottom}px`
       const leaving = ghost.animate(
         [
-          { transform: 'translateY(0px)', opacity: 1 },
-          { transform: `translateY(-${EXIT_RISE_PX}px)`, opacity: 0 },
+          { transform: 'translateY(-100%)', opacity: 1 },
+          { transform: `translateY(calc(-100% - ${EXIT_RISE_PX}px))`, opacity: 0 },
         ],
         { duration: FADE_DURATION_MS, easing: 'linear', fill: 'forwards' },
       )
@@ -308,6 +312,11 @@ export function install(): () => void {
             // removal already moved them. Only the host that boxes its running call
             // takes this path — the shape arms it.
             if (node.matches(SUBCALLS_SELECTOR)) continue
+            // `[data-current-subcall]` is not a row that retired: it is the box
+            // alpha.3 wraps the RUNNING call in, and the host rebuilds it every time
+            // that call's state moves. Fading it would put a ghost on the page for
+            // every re-render, which is the flicker, not a farewell.
+            if (node.matches(CURRENT_SUBCALL_SELECTOR)) continue
             if (sub && subExitArmed) {
               departed.push({ node, parent, before: placeOf(record, parent), sub: true })
               continue

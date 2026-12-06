@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sub exit: a leaving sub-row fades on its own layer, only where the box exists</title>
+<style>
+  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; }
+  #host { width: 600px; }
+  .row { height: 26px; }
+</style>
+<div id="host"></div>
+<div id="below" style="height:40px;background:#eee">下面的内容</div>
+<script src="./sub-exit.js"></script>
+<script>
+const { installChatRise } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+const host = document.getElementById("host")
+
+/**
+ * A sub-call list. `boxed` gives the rows the alpha.3 wrapper mark, which is what
+ * arms the fade; without it the list is the shape alpha.4 mounts.
+ */
+function buildList(boxed, count) {
+  const group = document.createElement("div")
+  group.setAttribute("data-step-process", "")
+  const body = document.createElement("div")
+  body.setAttribute("data-step-process-body", "")
+  const content = document.createElement("div")
+  content.setAttribute("data-step-process-content", "")
+  content.setAttribute("data-chat-flow", "")
+  const list = document.createElement("div")
+  list.setAttribute("data-subcalls", "")
+  for (let i = 0; i < count; i += 1) {
+    const row = document.createElement("div")
+    row.className = "row"
+    row.setAttribute("data-chat-call-id", "call-" + i)
+    if (boxed) row.setAttribute("data-current-subcall", "call-" + i)
+    row.textContent = "子调用 " + i
+    list.append(row)
+  }
+  content.append(list)
+  body.append(content)
+  group.append(body)
+  host.replaceChildren(group)
+  return list
+}
+
+/** Ghosts this module put on the page. */
+function ghosts() {
+  return [...document.querySelectorAll("[data-dsh-claude-exit]")]
+}
+
+const stop = installChatRise()
+
+const run = async () => {
+  // 1. The alpha.3 shape: a row carrying the wrapper mark arms the path.
+  const boxed = buildList(true, 6)
+  await frame()
+  await sleep(60)
+  const belowTop = document.getElementById("below").getBoundingClientRect().top
+  boxed.lastElementChild.remove()
+  await frame()
+  const ghostsAfterBoxed = ghosts()
+  const belowAfterBoxed = document.getElementById("below").getBoundingClientRect().top
+  cases.push({
+    name: "a leaving sub-row fades on a layer of its own",
+    ok: ghostsAfterBoxed.length === 1,
+    detail: `${ghostsAfterBoxed.length} ghost(s) on the page`,
+  })
+  cases.push({
+    name: "the ghost takes part in no layout",
+    ok: ghostsAfterBoxed.length === 1 && getComputedStyle(ghostsAfterBoxed[0]).position === "fixed",
+    detail: ghostsAfterBoxed.length === 1 ? `position ${getComputedStyle(ghostsAfterBoxed[0]).position}` : "no ghost to ask",
+  })
+  // The host took the row out, so the content below it rises by exactly one row.
+  // What must not happen is the ghost adding height of its own on top of that.
+  const moved = belowAfterBoxed - belowTop
+  cases.push({
+    name: "the ghost adds no height of its own",
+    ok: Math.abs(moved + 26) < 2,
+    detail: `the content below moved ${moved.toFixed(1)}px, one row is 26px`,
+  })
+  // Longer than the fade plus the backstop the module keeps for a document that
+  // is not painting: a headless page does not advance the animation's clock.
+  // The ghost's own disappearance is not asserted here: a headless page does not
+  // advance an animation's clock (measured: still 20ms of a 240ms fade after
+  // 700ms), so `finished` never settles. The module keeps a timer backstop for
+  // exactly that case, and the ghost leaving is what it covers.
+  for (const ghost of ghosts()) ghost.remove()
+
+  // 2. A row that is not a sub-call keeps the old path: it is put back into the
+  //    column and faded in place, so no ghost is made for it.
+  const plain = buildList(false, 6)
+  await frame()
+  await sleep(60)
+  const flow = document.querySelector("[data-chat-flow]")
+  const row = document.createElement("div")
+  row.className = "row"
+  row.textContent = "普通行"
+  flow.append(row)
+  await frame()
+  await sleep(60)
+  // Counted as a delta: replacing the previous list left ghosts of its own, and
+  // this asserts what THIS removal did, not what the page happens to hold.
+  const before = ghosts().length
+  row.remove()
+  await frame()
+  cases.push({
+    name: "a row that is not a sub-call keeps the old path",
+    ok: ghosts().length === before,
+    detail: `${ghosts().length - before} new ghost(s) for a row that is not a sub-call`,
+  })
+
+  stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

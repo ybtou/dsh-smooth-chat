@@ -59,6 +59,10 @@ const isSubCall = (node: Element, parent: Element | null) =>
 const EXIT_ATTR = 'data-dsh-claude-exit'
 /** The most rows one batch may take away and still count as departures; more is a teardown. */
 const EXIT_ROWS_LIMIT = 4
+/** The departure ceiling for sub-call rows: the host's own list cap. */
+const SUBTOOL_EXIT_LIMIT = 24
+/** How far a leaving sub-row rises on its way out, in pixels. */
+const EXIT_RISE_PX = 12
 
 /** The group root's own key, written by ChatGroupSeat in every version this serves. */
 const GROUP_KEY_ATTRIBUTE = 'data-chat-group-key'
@@ -100,6 +104,15 @@ export function install(): () => void {
     const faded = new WeakSet<Element>()
     /** Rows this module put back to leave; a re-insertion must not be read as an arrival. */
     const exiting = new WeakSet<Element>()
+    /**
+     * Whether a leaving sub-row may fade. A sub-row is only taken out of the host's
+     * hands where the host wraps its running call in a box of its own
+     * (`[data-current-subcall]`, 0.2.3-alpha.3). That shape is what tells the hosts
+     * apart: alpha.4 dropped the box and rewrites a call's sub-list differently, and
+     * no version number is read anywhere in this package. Armed on first sight, so a
+     * host that never shows the box never pays for the path.
+     */
+    let subExitArmed = false
     /**
      * The host key a turn's process group is remembered under. The group root
      * carries it in every version this plugin serves (`data-chat-group-key`,
@@ -201,13 +214,78 @@ export function install(): () => void {
       return true
     }
 
+    /**
+     * Let a departing sub-row rise and fade on a layer of its own.
+     *
+     * A sub-row is not put back into the column. The host has already taken it out,
+     * and putting it back holds open a space that collapses again when the fade ends
+     * — the layout jump this path exists to avoid. The ghost is `position: fixed`,
+     * so it takes part in no layout at all, and the only properties animated are
+     * `transform` and `opacity`, both composited.
+     *
+     * The position comes from a sibling that is still standing: the removed row
+     * cannot be measured (it is out of the tree, so its rect is empty), but the row
+     * that now holds its place can. One read per departure, on a path the alpha.3
+     * shape arms only when a call's sub-list is rewritten.
+     *
+     * @returns whether the fade started.
+     */
+    const exitSub = (node: HTMLElement, parent: Element, before: Node | null): boolean => {
+      if (exiting.has(node)) { skip('exitSub: already leaving'); return false }
+      if (!parent.isConnected) { skip('exitSub: the place it stood in is gone'); return false }
+      // A box rolling shut is closing over this row; a ghost would outlive it.
+      if (parent.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('exitSub: inside a box rolling shut'); return false }
+      // The sibling that took the row's place, or — when it left last — the one
+      // before it, in which case the ghost stands below that one instead.
+      const after = before instanceof Element && before.isConnected ? before : null
+      const anchor = after ?? parent.lastElementChild
+      if (anchor === null || !anchor.isConnected) { skip('exitSub: no sibling to stand on'); return false }
+      const boxRect = parent.getBoundingClientRect()
+      if (boxRect.width <= 0) { skip('exitSub: nothing to draw'); return false }
+      const anchorRect = anchor.getBoundingClientRect()
+      const ghost = node.cloneNode(true) as HTMLElement
+      ghost.setAttribute(EXIT_ATTR, '')
+      ghost.setAttribute(QUIET_ATTR, '')
+      ghost.setAttribute('aria-hidden', 'true')
+      ghost.style.cssText = [
+        'position:fixed',
+        `left:${boxRect.left}px`,
+        `width:${boxRect.width}px`,
+        'top:0',
+        'margin:0',
+        'pointer-events:none',
+        'will-change:transform,opacity',
+      ].join(';')
+      document.body.append(ghost)
+      // Its own height places its top edge: above the row that took its place, or
+      // below the last row when it was the one that left.
+      const height = ghost.getBoundingClientRect().height
+      ghost.style.top = `${after !== null ? anchorRect.top - height : anchorRect.bottom}px`
+      const leaving = ghost.animate(
+        [
+          { transform: 'translateY(0px)', opacity: 1 },
+          { transform: `translateY(-${EXIT_RISE_PX}px)`, opacity: 0 },
+        ],
+        { duration: FADE_DURATION_MS, easing: 'linear', fill: 'forwards' },
+      )
+      // Both ends take the ghost out: a cancelled animation would otherwise leave
+      // it pinned on the page forever. The timer is the backstop for a document
+      // that is not painting — a hidden tab holds the animation's clock, and the
+      // ghost must not outlive the wait. Removing twice is harmless.
+      const done = () => { ghost.remove() }
+      void leaving.finished.then(done, done)
+      window.setTimeout(done, FADE_DURATION_MS + 200)
+      return true
+    }
+
+
     const onRecords = (records: MutationRecord[]) => {
       tally.batches += 1
       /** The process groups this batch mounted, so a member's first sight can be judged. */
       const mounted = new Set<Element>()
       const arrived: HTMLElement[] = []
       const subArrived: HTMLElement[] = []
-      const departed: { node: HTMLElement, parent: Element, before: Node | null }[] = []
+      const departed: { node: HTMLElement, parent: Element, before: Node | null, sub: boolean }[] = []
       for (const record of records) {
         // A departure: the host unmounted a row that stood in the transcript.
         if (record.removedNodes.length > 0 && record.target instanceof Element && record.target.isConnected) {
@@ -224,9 +302,19 @@ export function install(): () => void {
             // every version served, and the arrival fade is untouched.
             const folded = node.matches(CURRENT_SUBCALL_SELECTOR)
               || (node.querySelector(CALL_ROW_SELECTOR) !== null && parent.closest(CALL_ROW_SELECTOR) !== null)
-            if (node.matches(SUBCALLS_SELECTOR) || folded || isSubCall(node, parent)) continue
+            const sub = folded || isSubCall(node, parent)
+            // A sub-row leaves as a ghost on its own layer (exitSub): it is not put
+            // back into the column, so nothing below it moves until the host's own
+            // removal already moved them. Only the host that boxes its running call
+            // takes this path — the shape arms it.
+            if (node.matches(SUBCALLS_SELECTOR)) continue
+            if (sub && subExitArmed) {
+              departed.push({ node, parent, before: placeOf(record, parent), sub: true })
+              continue
+            }
+            if (sub) continue
             if (!(parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))) continue
-            departed.push({ node, parent, before: placeOf(record, parent) })
+            departed.push({ node, parent, before: placeOf(record, parent), sub: false })
           }
         }
         for (const node of record.addedNodes) {
@@ -241,10 +329,12 @@ export function install(): () => void {
           // the boxes under an added node are looked for as well as the node.
           for (const box of node.querySelectorAll<HTMLElement>(CURRENT_SUBCALL_SELECTOR)) {
             subArrived.push(box)
+            subExitArmed = true
           }
           if (!(node instanceof HTMLElement)) continue
           if (node.matches(CURRENT_SUBCALL_SELECTOR)) {
             subArrived.push(node)
+            subExitArmed = true
             continue
           }
           if (isSubCall(node, node.parentElement)) {
@@ -275,7 +365,10 @@ export function install(): () => void {
       tally.departed += departed.length
       if (arrived.length > FADE_ROWS_LIMIT) skip('arrived over the limit')
       if (subArrived.length > SUBTOOL_FADE_LIMIT) skip('sub-rows over the limit')
-      if (departed.length > EXIT_ROWS_LIMIT) skip('departed over the limit')
+      const subDeparted = departed.filter(item => item.sub).length
+      const rowsDeparted = departed.length - subDeparted
+      if (rowsDeparted > EXIT_ROWS_LIMIT) skip('departed over the limit')
+      if (subDeparted > SUBTOOL_EXIT_LIMIT) skip('sub-rows departed over the limit')
       if (arrived.length > 0 && arrived.length <= FADE_ROWS_LIMIT) {
         for (const node of arrived) {
           // A box chat-fold is rolling open fades its own body; a row inside it
@@ -306,10 +399,11 @@ export function install(): () => void {
       }
       // A teardown (a session switch, a card closed whole) takes more rows than
       // one fade is worth: nothing is put back then.
-      const isTeardown = departed.length > EXIT_ROWS_LIMIT
+      const isTeardown = rowsDeparted > EXIT_ROWS_LIMIT || subDeparted > SUBTOOL_EXIT_LIMIT
       if (departed.length > 0 && !isTeardown) {
-        for (const { node, parent, before } of departed) {
-          if (exit(node, parent, before)) tally.exited += 1
+        for (const { node, parent, before, sub } of departed) {
+          const faded = sub ? exitSub(node, parent, before) : exit(node, parent, before)
+          if (faded) tally.exited += 1
         }
       }
       // A group whose fade this batch skipped is still seen: the next time the

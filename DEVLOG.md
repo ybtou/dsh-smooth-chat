@@ -2,6 +2,76 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.14-ci — 2026-12-07 (branch `ci`)
+
+### 子工具行的退场上滑淡出加回来了——不再占位，只在 alpha.3
+
+`87636b2` 把它删掉的理由是：把宿主 unmount 的行 `insertBefore` 塞回 DOM，每行一次塞回，alpha.3 重写子调用列表频繁，代价落在每一批上，而且塞回的行**占着位置**，移除时那段高度突然塌陷。
+
+这一版换了做法：**行不回文档流**。
+
+### 怎么做到「不影响布局」
+
+退场的行做成一个 `position: fixed` 的**幽灵**：
+
+```ts
+const ghost = node.cloneNode(true)
+ghost.style.cssText = 'position:fixed; left:…; width:…; top:…; pointer-events:none'
+document.body.append(ghost)
+ghost.animate([
+  { transform: 'translateY(0)', opacity: 1 },
+  { transform: `translateY(-${EXIT_RISE_PX}px)`, opacity: 0 },
+], { duration: FADE_DURATION_MS, fill: 'forwards' })
+```
+
+- `position: fixed` → **不参与任何布局**；
+- 只动 `transform` + `opacity` → 都是合成层属性，每帧零重排；
+- 位置从**还在的兄弟**推算（被移除的行量不到，它的 rect 是空的）。
+
+于是：宿主移除行 → 下面的内容立刻上移一行 → 幽灵**在原来的位置**上滑淡出。视觉上是「行飘走」，不是「行消失、页面跳一下」。
+
+### 怎么做到「只在 alpha.3」
+
+用户要求只在 alpha.3 生效。按项目「形状判据、不做版本分支」的约定，先找 DOM 差异：
+
+| 版本 | `data-current-subcall` | `CurrentSubCall()` |
+| --- | --- | --- |
+| 0.2.2-rc.5 | 0 | 0 |
+| **0.2.3-alpha.3** | **1** | **1** |
+| 0.2.3-alpha.4 | 0 | 0 |
+
+alpha.3 的 `ProgramCallBranch` 把运行中的子调用包在一个 `div[data-current-subcall]` 里（`inert`），alpha.4 去掉了这个包裹。**这就是可用的形状判据。**
+
+判据是**懒的**：第一次看到 `[data-current-subcall]` 才 `subExitArmed = true`。alpha.4 和 rc.5 永远不会出现这个盒子，就永远不走这条路，也不付它的代价。而它出现时正是「子调用在跑、列表在重写」——退场真正发生的时刻。
+
+### 反向验证（`test/dom/sub-exit.html`，4 例）
+
+把 `exitSub` 换回原路径，两条立刻红：
+
+```
+✖ the ghost takes part in no layout      position static
+✖ the ghost adds no height of its own    the content below moved 0.0px, one row is 26px
+```
+
+**「moved 0.0px」正是旧路径的病灶**：行被塞回去占位，下面的内容一动不动，然后在 fade 结束的瞬间塌陷 26px。新路径下内容立刻上移 26px，幽灵在原地淡出——移动量正好一行，不多不少。
+
+四条用例：
+
+| 用例 | 钉住什么 |
+| --- | --- |
+| a leaving sub-row fades on a layer of its own | armed 后产生幽灵 |
+| the ghost takes part in no layout | `position: fixed` |
+| the ghost adds no height of its own | 下方移动量**正好**一行（26px） |
+| a row that is not a sub-call keeps the old path | 非子行不产生幽灵 |
+
+### 没测到的
+
+**幽灵自己消失**这一条没有断言。headless 页面不推进动画时钟——实测 700ms 后 `currentTime` 仍是 20ms（240ms 的淡出），`finished` 永不 settle。所以代码里留了 `setTimeout(FADE_DURATION_MS + 200)` 兜底，`remove()` 幂等；隐藏标签页里动画同样停摆，这个兜底正是为那种情况准备的。真机上是否按时消失，只能靠眼睛。
+
+### 规模与验证
+
+lib/client.js 308643 → **311314** bytes（+2671，`exitSub` 与常量）；typecheck 通过；npm test **40/40**；npm run test:dom **94/94**（新增 4 条）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.13-ci — 2026-12-07 (branch `ci`)
 
 ### 表格输出时的短暂暂停：跟随的判断从「量 gap」改成「记状态」

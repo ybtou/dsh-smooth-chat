@@ -105,7 +105,7 @@ export function createRevealState(): RevealState {
     yieldUntil: 0,
     cancelPaintFrame: null,
     skips: { yielded: 0, firstSight: 0, burst: 0, rewrite: 0, noRanges: 0, noAlign: 0, tooMany: 0 },
-    stats: { chars: 0, maxBatch: 0, scanMs: 0, maxScanMs: 0, over4ms: 0 },
+    stats: { chars: 0, maxBatch: 0, scanMs: 0, maxScanMs: 0, over4ms: 0, maxGapMs: 0, gapsOver50: 0 },
     baselinePending: false,
   }
 }
@@ -158,6 +158,15 @@ export interface RevealState {
     maxScanMs: number
     /** Scans that took longer than 4ms, which is a quarter of a 60Hz frame. */
     over4ms: number
+    /**
+     * The longest wait between two batches, in ms. Recorded, never acted on: a
+     * gap measures the task before this batch, so it is not an overload signal.
+     * It is the one number that separates a pause the host's delivery made from
+     * one this plugin's work made — the two need opposite fixes.
+     */
+    maxGapMs: number
+    /** Batches that arrived more than 50ms after the one before: what a reader sees as a pause. */
+    gapsOver50: number
   }
   /**
    * Why a batch drew nothing, counted where the scan decides it. Two reasons

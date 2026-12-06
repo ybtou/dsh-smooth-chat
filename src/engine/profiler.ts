@@ -81,11 +81,12 @@ export function installProfiler(_ctx: HostContext): () => void {
     // different fault from the other way round, and neither shows in the frame
     // numbers: a page can keep 60 Hz and still feel like it stutters if the work
     // lands in one task per batch.
-    const reveal = (globalThis as { __dshSmoothChatReveal?: { batches: number, skips: Record<string, number>, stats?: { scanMs: number, maxScanMs: number, chars: number, maxBatch: number } } }).__dshSmoothChatReveal
+    const reveal = (globalThis as { __dshSmoothChatReveal?: { batches: number, skips: Record<string, number>, stats?: { scanMs: number, maxScanMs: number, chars: number, maxBatch: number, maxGapMs: number, gapsOver50: number } } }).__dshSmoothChatReveal
     if (reveal !== undefined) {
       const stats = reveal.stats
       lines.push('reveal batches ' + reveal.batches
-        + (stats === undefined ? '' : '  scan ' + stats.scanMs.toFixed(0) + ' ms  max ' + stats.maxScanMs.toFixed(1) + '  chars ' + stats.chars + '  max batch ' + stats.maxBatch))
+        + (stats === undefined ? '' : '  scan ' + stats.scanMs.toFixed(0) + ' ms  max ' + stats.maxScanMs.toFixed(1) + '  chars ' + stats.chars + '  max batch ' + stats.maxBatch
+          + '  gap max ' + stats.maxGapMs.toFixed(0) + ' ms (' + stats.gapsOver50 + ' over 50)'))
       const skips = Object.entries(reveal.skips).filter(([, count]) => count > 0)
       if (skips.length > 0) lines.push('reveal skips ' + skips.map(([why, count]) => why + ' ' + count).join('  '))
     }

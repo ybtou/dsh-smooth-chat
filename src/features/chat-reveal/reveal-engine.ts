@@ -174,8 +174,17 @@ export function createChatRevealEngine() {
   /** What this engine saw, for the debug panel and for a reader chasing a missing fade. */
   const tally = { batches: 0, overloaded: 0, skips: state.skips, stats: state.stats }
   ;(globalThis as { __dshSmoothChatReveal?: typeof tally }).__dshSmoothChatReveal = tally
+  /** When the previous batch arrived, for the gap the stats keep. */
+  let lastBatchAt = 0
   const onRecords = (records: MutationRecord[]) => {
     tally.batches += 1
+    const arrivedAt = performance.now()
+    if (lastBatchAt !== 0) {
+      const gap = arrivedAt - lastBatchAt
+      if (gap > state.stats.maxGapMs) state.stats.maxGapMs = gap
+      if (gap > 50) state.stats.gapsOver50 += 1
+    }
+    lastBatchAt = arrivedAt
     // The host's own heavy work rather than a stream of characters: a code
     // fence closing, a table laid out, a block replaced. A streaming append is
     // one or two records, so a batch of a hundred and twenty is a commit that

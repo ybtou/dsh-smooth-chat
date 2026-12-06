@@ -1,7 +1,7 @@
 import { requestFrame } from '@dsh-smooth-chat/engine/frame'
 import { revealEntryAt } from './reveal-text'
 import {
-  CHAT_REVEAL_FRAME_GAP_MS,
+
   CHAT_REVEAL_HIDDEN_GAP_MS,
   CHAT_REVEAL_MS,
   CHAT_REVEAL_NOMINAL_FRAME_MS,
@@ -114,7 +114,15 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
       revealYield()
       return
     }
-    if (gap > CHAT_REVEAL_FRAME_GAP_MS) {
+    // Only a page that was not being painted owes its segments that blank back:
+    // rAF stops while the tab is hidden, and a fade that ran unseen would be
+    // over by the time it came back. A busy main thread is not that. The reader
+    // is watching, and an unresolved table or a re-parsed markdown gives a gap
+    // of hundreds of milliseconds: pushing every live segment's birth forward by
+    // it draws the text they just read back at nought opacity, for as long as
+    // the stall lasted, and lands the whole tail at once when it clears — the
+    // pause a reader reports as nothing moving and then everything jumping.
+    if (gap >= CHAT_REVEAL_HIDDEN_GAP_MS) {
       const unspent = gap - CHAT_REVEAL_NOMINAL_FRAME_MS
       for (const run of state.liveRuns) {
         // Segments born in the blank count as born now, or they would wait

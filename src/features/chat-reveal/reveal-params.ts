@@ -33,7 +33,7 @@ export const CHAT_REVEAL_SNAPSHOT_GRACE_MS = 1000
  * frame and 1.4 s at 100 ms — text sitting faint long after it arrived, which
  * reads as the stream stalling.
  */
-export const CHAT_REVEAL_FRAME_GAP_MS = 40
+
 /** A normal frame at 60 Hz; the compensation subtracts it from the blank so segments continue where they were. */
 export const CHAT_REVEAL_NOMINAL_FRAME_MS = 16.7
 /** A frame gap longer than this counts as slow: under 20 fps the fade's steps sit for tens of milliseconds each. */

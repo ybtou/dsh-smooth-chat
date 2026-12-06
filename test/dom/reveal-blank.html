@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reveal blank: a busy frame must not rewind a segment's fade</title>
+<div id="host"><p>占位</p></div>
+<script src="./reveal-blank.js"></script>
+<script>
+const { createRevealPainter, createRevealState, CHAT_REVEAL_HIDDEN_GAP_MS } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+
+const host = document.getElementById("host")
+
+/** A painter over a state holding one segment that arrived 110ms ago. */
+function bed(ageMs) {
+  const state = createRevealState()
+  const now = performance.now()
+  state.liveRuns.push({ container: host, start: 0, length: 10, bornAt: now - ageMs, colorElement: null })
+  const painter = createRevealPainter(state, {
+    clearHighlights() {},
+    showStep() {},
+    addStep() {},
+    runColour: { queue() {}, flush() {} },
+  })
+  return { state, painter, now }
+}
+
+const run = async () => {
+  // 1. A frame that arrives after a 300ms stall is a busy main thread, not a
+  //    hidden page: the reader was watching, and the segment has already been
+  //    on screen for 110ms of its 240ms fade.
+  // A short busy frame: the segment is still inside its fade afterwards, so it
+  // must still be there, and its birth must not have moved.
+  const busy = bed(20)
+  busy.painter(busy.now, false)
+  const bornBefore = busy.state.liveRuns[0]?.bornAt
+  busy.painter(busy.now + 100, true)
+  const bornAfter = busy.state.liveRuns[0]?.bornAt
+  cases.push({
+    name: 'a busy frame leaves the segment where it was',
+    ok: bornAfter !== undefined && bornAfter === bornBefore,
+    detail: `born ${bornBefore?.toFixed(1)} then ${bornAfter?.toFixed(1)}`,
+  })
+
+  // A long one: the segment finishes its fade during the stall and is dropped.
+  // Dropping it is right — the text is at full strength — but it must never be
+  // sent back to the front of its fade.
+  const stalled = bed(110)
+  stalled.painter(stalled.now, false)
+  const stalledBefore = stalled.state.liveRuns[0]?.bornAt
+  stalled.painter(stalled.now + 300, true)
+  const stalledAfter = stalled.state.liveRuns[0]?.bornAt
+  cases.push({
+    name: "a stall never pushes a segment's birth forward",
+    ok: stalledAfter === undefined || stalledAfter <= (stalledBefore ?? 0),
+    detail: `born ${stalledBefore?.toFixed(1)} then ${stalledAfter === undefined ? 'dropped (fade finished)' : stalledAfter.toFixed(1)}`,
+  })
+
+  // 2. A page that was not being painted owes its segments the blank back: rAF
+  //    stops while hidden, and a fade that ran unseen would be over on return.
+  const hidden = bed(20)
+  hidden.painter(hidden.now, false)
+  const hiddenBefore = hidden.state.liveRuns[0]?.bornAt
+  hidden.painter(hidden.now + CHAT_REVEAL_HIDDEN_GAP_MS + 500, true)
+  const hiddenAfter = hidden.state.liveRuns[0]?.bornAt
+  cases.push({
+    name: "a hidden page still gives the blank back to its segments",
+    ok: (hiddenAfter ?? 0) > (hiddenBefore ?? 0) + 400,
+    detail: `born ${hiddenBefore?.toFixed(1)} then ${hiddenAfter?.toFixed(1)}`,
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

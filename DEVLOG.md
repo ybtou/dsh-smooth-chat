@@ -2,6 +2,72 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.8 — 2026-12-06 (branch `ci`)
+
+### 找到「输出时的停顿」：长帧间隔把已经淡好的字推回 0% 不透明
+
+这次不是猜。先加读数（0.5.7 的 `maxGapMs`），再回到代码里找「文字消失一秒多再整块出现」的机制，找到一处，写用例**复现**，再修。
+
+### 机制
+
+`reveal-paint.ts` 里有一段：帧间隔超过 `CHAT_REVEAL_FRAME_GAP_MS = 40` 时，把所有活着的段的 `bornAt` 往后推 `gap − 16.7`：
+
+```ts
+const unspent = gap - CHAT_REVEAL_NOMINAL_FRAME_MS
+run.bornAt = startedAt + unspent
+```
+
+它的本意是对的：**页面没在画**的时候（标签页隐藏，rAF 停了），不能让所有段回来时一起过期。
+
+但它对**主线程忙**同样生效。表格排版、markdown 重解析、GC 都会给几百毫秒的间隔：
+
+- 一个已经显示 110ms（240ms 淡入走到一半）的段，`bornAt` 被推后 **283.3ms**；
+- 它的年龄变成 **−173ms** → 落到第 0 档 → **0% 不透明**；
+- 停顿 1.5 秒时 `unspent ≈ 1483ms`，最近一整屏的字全部消失一秒多，然后一起淡回来。
+
+这就是「原地不动约 1–2 秒，然后整块跳」。
+
+### 复现（先红）
+
+夹具 `test/dom/reveal-blank.html` 直接驱动 painter（照 `overload.html` 的路子，不走 `install`），读 `liveRuns[0].bornAt`：
+
+```
+✖ a busy frame does not push a segment's birth forward
+  born 107.7 then 391.0, moved 283.3ms        ← gap 300 − 16.7
+```
+
+> 第一版夹具我用 `install()` 装的，两条都「通过」——**那是假绿**：引擎在那个页面里根本没装上，`0 <= 0` 恒真。换成直接驱动 painter 才看见真数。这一条记下来。
+
+### 修法
+
+把「还空白」的条件从**任意超过 40ms 的间隔**收紧到**页面真的没在画**：
+
+```ts
+if (gap >= CHAT_REVEAL_HIDDEN_GAP_MS) { … }   // 1000ms
+```
+
+忙的主线程不再还空白：那些段就在停顿期间正常走完淡入（读者没看见那几帧，但**字已经是不透明的**，不会消失）。
+
+`CHAT_REVEAL_FRAME_GAP_MS` 因此没有消费者，删掉；`test/reveal-thresholds.test.ts` 里引用它的断言随之去掉，换成钉住新不变量的那条：`CHAT_REVEAL_HIDDEN_GAP_MS >= 1000`（必须远在任何忙帧之上）。
+
+### 夹具现在三条
+
+```
+✔ a busy frame leaves the segment where it was           短忙帧：段还在，出生时刻不变
+✔ a stall never pushes a segment's birth forward         长忙帧：段走完淡入被丢弃，绝不回推
+✔ a hidden page still gives the blank back                隐藏页：仍然把空白还回去
+```
+
+第三条是护栏：收紧条件不能把隐藏页那条正路也一起砍掉。
+
+### 规模与验证
+
+lib/client.js 304643 → **304610** bytes；typecheck 通过；npm test **40/40**；npm run test:dom **83/83**（新增 3 条）；零引用导出 0。
+
+### 还没验证的
+
+这条修复在真机上是否就是用户看到的那个停顿，还要看 `maxGapMs`：如果它和肉眼的停顿量级一致（几百毫秒到一秒多），那这就是主因，应当明显缓解；如果 `maxGapMs` 很小（16–33ms）而停顿仍在，那停顿在批内，是另一件事。
+
 ## 0.5.7 — 2026-12-06 (branch `ci`, 回退到 20c5db4 之后)
 
 ### 把「输出时的停顿」变成可测量的：记录批与批之间的间隔

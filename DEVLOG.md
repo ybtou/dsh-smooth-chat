@@ -2,6 +2,53 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.33 — 2026-12-06
+
+### 子调用行的退场淡入移除：它会跳布局，也会卡
+
+用户反馈 0.2.3-alpha.3 里**子工具行的退场**造成布局跳动与卡顿，要求移除。
+
+### 为什么形状判据不能用
+
+先查了两个版本的子调用列表标记，结论是**没有任何可分支的差异**：
+
+| | alpha.3 | alpha.4 |
+| --- | --- | --- |
+| 列表容器 | `<div className={css.rows} data-subcalls>` | 同 |
+| 子行 | `.flowItem` + `data-chat-call-id` | 同 |
+| 截断行 | `data-subcalls-omitted` | 同 |
+
+两版 `ToolCallTree.tsx` 的 `SubCallList` 逐行一致。所以按「形状判据、不做版本分支」的约束，**这一条对三个版本一致生效**，不做版本判断。
+
+### 改了什么
+
+退场路径原本把宿主 unmount 掉的子行**塞回 DOM**、读高度、淡出、到点移除。那条路每行一次 `insertBefore` + 一次高度收合，而 alpha.3 重写子调用列表频繁，代价就落在每一批上。
+
+现在：**子行（含折叠行 `[data-current-subcall]` 与 `data-subcalls` 容器）直接不进退场队列**，宿主的 unmount 就是结果。
+
+- 删除 `SUBTOOL_EXIT_LIMIT`（连同它的注释），`HOST_SUB_CALL_LIST_LIMIT` 仍被入口上限 `SUBTOOL_FADE_LIMIT` 使用
+- `departed` 的条目类型去掉 `sub` 字段；拆除判据简化为 `departed.length > EXIT_ROWS_LIMIT`
+- **入口淡入一字未动**：子行出现时仍然淡入
+
+### 夹具改动
+
+`exit.html` 里 7 条断言旧行为的用例（塞回、高度保持、整份列表塞回、26 行拆除、嵌套子行、折叠行、跨过 24 上限）全部按新契约重写为两条：
+
+1. `an unmounted sub-call row is left alone, with nothing put back` —— 断言 `!isConnected` **且** `window.__dshSmoothChatRise.exited` 没有增加（用引擎自己的计数，不是猜）
+2. `sub-call rows leaving together are left alone too` —— 6 行同时离开，同样断言
+
+原有用例数 431 行 → 321 行。
+
+### 规模与验证
+
+lib/client.js 291446 → **291134** bytes（变小，符合删除）；typecheck 通过；npm test 40/40；npm run test:dom **71/71** 连跑两次；零引用导出 0；check:host 三版本 39 个标记全部存在。
+
+### 退让的代价
+
+子行现在**直接消失**，没有淡出。原来那条淡出是为了「下面的行不跳」——移除后，宿主 unmount 时会立刻合上那一段高度。上一版的理由写在那里：把行塞回去、让高度收合，正是为了消掉这个跳。
+
+用户在 alpha.3 上实测后认为**那条路造成的跳与卡更差**，所以按实测取舍。如果以后某个宿主把子行高度合成做得好，可以按「列表是否带截断行」这类真实形状差异局部恢复。
+
 ## 0.4.32 — 2026-12-06
 
 ### 折叠你自己写的长消息：照上游 chat-fold/message-fold

@@ -87,121 +87,43 @@ const putBack = (list, node) => new Promise((resolve) => {
   setTimeout(() => { watch.disconnect(); resolve(null) }, 2000)
 })
 
-// 1. A sub-call row the host unmounts is put back, fades, and is gone.
+/** How many departures the rise engine put back, as its own tally counts them. */
+const flowExitCount = () => window.__dshSmoothChatRise?.exited ?? 0
+
+// 1. A sub-call row is left exactly where the host unmounted it. Nothing is put
+//    back, so no height closes and nothing below jumps: 0.2.3-alpha.3 rewrites a
+//    call's sub-list often enough that the old fade read as a stutter. The count
+//    of rows this module ever put back for a departure must not move.
 {
-  const { list, children } = callRow(2)
+  const { children } = callRow(2)
   const leaving = children[1]
-  const listBefore = list.getBoundingClientRect().height
-  const at = await putBack(list, leaving)
-  // The fade runs on the document timeline, which stops with rAF: wait for the
-  // row to leave rather than for a duration that may not have elapsed.
-  const gone = await until(() => !leaving.isConnected)
-  cases.push({
-    name: 'an unmounted sub-call row is put back, fades, and is gone',
-    ok: at !== null && at.marked && at.animations >= 1 && at.height > 0 && gone,
-    detail: at === null ? 'never put back' : `marked ${at.marked}, animations ${at.animations}, height ${at.height.toFixed(1)}, gone ${gone}`,
-  })
-}
-
-// 2. While the row leaves, the list keeps its height: what stands below it does
-// not jump up to fill the gap.
-{
-  const { list, children } = callRow(2)
-  const listBefore = list.getBoundingClientRect().height
-  const at = await putBack(list, children[1])
-  cases.push({
-    name: 'the list keeps its height while a row leaves',
-    ok: at !== null && Math.abs(at.listHeight - listBefore) < 0.5,
-    detail: at === null ? 'never put back' : `list ${at.listHeight.toFixed(1)} of ${listBefore.toFixed(1)}`,
-  })
-}
-
-// 3. A row removed from a place that is hidden now is not put back.
-{
-  const { row, list, children } = callRow(1)
-  list.hidden = true
-  await settle()
-  const leaving = children[0]
+  const exitedBefore = flowExitCount()
   leaving.remove()
   await settle()
   cases.push({
-    name: 'a row removed from a hidden list is not put back',
-    ok: !leaving.isConnected,
-    detail: `connected ${leaving.isConnected}`,
+    name: 'an unmounted sub-call row is left alone, with nothing put back',
+    ok: !leaving.isConnected && flowExitCount() === exitedBefore,
+    detail: `back ${leaving.isConnected}, exits ${flowExitCount() - exitedBefore}`,
   })
 }
 
-// 4. A whole list unmounted is one departure, not one per row.
+// 2. A whole sub-call list leaving at once is the same departure, and the same
+//    answer: the host's unmount stands.
 {
-  const { row, list } = callRow(2)
+  const { list, children } = callRow(6)
+  const exitedBefore = flowExitCount()
+  for (const child of children) child.remove()
+  await settle()
+  const anyBack = children.some(child => child.isConnected)
+  cases.push({
+    name: 'sub-call rows leaving together are left alone too',
+    ok: !anyBack && flowExitCount() === exitedBefore,
+    detail: `rows back ${children.filter(child => child.isConnected).length}, exits ${flowExitCount() - exitedBefore}`,
+  })
   list.remove()
   await settle()
-  const back = list.isConnected
-  await sleep(420)
-  cases.push({
-    name: 'an unmounted sub-call list is put back as one block',
-    ok: back && !list.isConnected,
-    detail: `back ${back}, connected after ${list.isConnected}`,
-  })
 }
 
-// 5. A teardown (more rows than one fade is worth) puts nothing back.
-{
-  const { row, list, children } = callRow(6)
-  for (const child of children) child.remove()
-  await settle()
-  const anyBack = children.some(child => child.isConnected)
-  cases.push({
-    name: 'a call whose sub-rows all leave at once fades them',
-    ok: anyBack,
-    detail: `rows back ${children.filter(child => child.isConnected).length} of ${children.length}`,
-  })
-  for (const child of children) child.remove()
-  await settle()
-}
-
-// 5a. A teardown past the sub-row ceiling still puts nothing back: a session
-// switch takes more rows than one fade is worth. The ceiling is the host's own
-// list cap (24), so a teardown has to be past that: a folded call mounting its
-// whole list is an arrival, not a teardown.
-{
-  const { children } = callRow(26)
-  for (const child of children) child.remove()
-  await settle()
-  const anyBack = children.some(child => child.isConnected)
-  cases.push({
-    name: 'a teardown past the sub-row ceiling puts nothing back',
-    ok: !anyBack,
-    detail: `rows back ${children.filter(child => child.isConnected).length} of ${children.length}`,
-  })
-}
-
-// 5b. A program call nests its sub-calls in a wrapper the host does not mark
-// (0.2.3-alpha.3): the nesting is what tells a sub-call row, not data-subcalls.
-{
-  const row = document.createElement('div')
-  row.className = 'call'
-  row.setAttribute('data-chat-call-id', 'call:2')
-  const nested = document.createElement('div')
-  nested.className = 'nested rows'
-  const child = document.createElement('div')
-  child.className = 'sub'
-  child.setAttribute('data-chat-call-id', 'call:2.0')
-  child.textContent = 'program sub call'
-  nested.append(child)
-  row.append(nested)
-  document.getElementById('root').replaceChildren(row)
-  await settle()
-  child.remove()
-  await settle()
-  const back = child.isConnected
-  await sleep(420)
-  cases.push({
-    name: 'a program call\'s nested sub-call row is put back and fades',
-    ok: back && !child.isConnected,
-    detail: `back ${back}, connected after ${child.isConnected}`,
-  })
-}
 
 // 5c. A top-level call row is not a sub-call: it is not put back when it leaves.
 {
@@ -271,8 +193,8 @@ const putBack = (list, node) => new Promise((resolve) => {
   const marked = folded.hasAttribute('data-dsh-claude-exit')
   const gone = await until(() => !folded.isConnected)
   cases.push({
-    name: 'the folded row is put back and fades when the list takes its place',
-    ok: back && marked && gone,
+    name: 'a folded row is left alone when the list takes its place',
+    ok: !back && !marked && gone,
     detail: `back ${back}, exit mark ${marked}, gone ${gone}`,
   })
 }
@@ -384,9 +306,9 @@ const putBack = (list, node) => new Promise((resolve) => {
   // Four nodes leave, not five: the host's twenty-fifth sub-call never had a node
   // of its own, it is only counted by the omission row.
   cases.push({
-    name: 'crossing the host list limit fades the four rows it drops, and settles on its list',
-    ok: putBack.length === 4 && truncated,
-    detail: 'put back ' + putBack.length + '/4, children ' + list.children.length,
+    name: 'crossing the host list limit leaves the rows it drops alone, and settles on its list',
+    ok: putBack.length === 0 && truncated,
+    detail: 'put back ' + putBack.length + ', children ' + list.children.length,
   })
   // The omission row carries a DisclosureRow and text, so `callBlock` reads it as a
   // call block and the arrival path fades it. Pinned here because that is a judgement

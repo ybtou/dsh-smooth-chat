@@ -59,8 +59,7 @@ const isSubCall = (node: Element, parent: Element | null) =>
 const EXIT_ATTR = 'data-dsh-claude-exit'
 /** The most rows one batch may take away and still count as departures; more is a teardown. */
 const EXIT_ROWS_LIMIT = 4
-/** The departure ceiling for sub-call rows: the same one host mount. */
-const SUBTOOL_EXIT_LIMIT = HOST_SUB_CALL_LIST_LIMIT
+
 /** The group root's own key, written by ChatGroupSeat in every version this serves. */
 const GROUP_KEY_ATTRIBUTE = 'data-chat-group-key'
 /** The turn number on the turn-process wrapper: the fallback identity of a group. */
@@ -208,7 +207,7 @@ export function install(): () => void {
       const mounted = new Set<Element>()
       const arrived: HTMLElement[] = []
       const subArrived: HTMLElement[] = []
-      const departed: { node: HTMLElement, parent: Element, before: Node | null, sub: boolean }[] = []
+      const departed: { node: HTMLElement, parent: Element, before: Node | null }[] = []
       for (const record of records) {
         // A departure: the host unmounted a row that stood in the transcript.
         if (record.removedNodes.length > 0 && record.target instanceof Element && record.target.isConnected) {
@@ -217,18 +216,17 @@ export function install(): () => void {
           // so the row's own mark and the element it left are what tell it.
           for (const node of record.removedNodes) {
             if (!(node instanceof HTMLElement)) continue
-            // The folded row of a running call (0.2.3-alpha) is a box of its own:
-            // it holds a call row, and its parent is the call it belongs to. A
-            // removed wrapper of that kind counts as a sub-row departure too, so
-            // a whole list taking its place does not read as a teardown.
+            // A sub-call row is left exactly where the host unmounted it. Putting one
+            // back to fade it out costs a height close per row, and 0.2.3-alpha.3
+            // rewrites a call's sub-list often enough that the two read as a layout jump
+            // and a stutter. Both hosts mount that list as the same `<div data-subcalls>`
+            // holding the same rows, so no DOM shape tells them apart: this stands for
+            // every version served, and the arrival fade is untouched.
             const folded = node.matches(CURRENT_SUBCALL_SELECTOR)
               || (node.querySelector(CALL_ROW_SELECTOR) !== null && parent.closest(CALL_ROW_SELECTOR) !== null)
-            const sub = isSubCall(node, parent) || folded
-            const isRow = node.matches(SUBCALLS_SELECTOR)
-              || sub
-              || (parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))
-            if (!isRow) continue
-            departed.push({ node, parent, before: placeOf(record, parent), sub })
+            if (node.matches(SUBCALLS_SELECTOR) || folded || isSubCall(node, parent)) continue
+            if (!(parent.matches(PROCESS_CONTENT_SELECTOR) && node.matches(FLOW_ROW_SELECTOR))) continue
+            departed.push({ node, parent, before: placeOf(record, parent) })
           }
         }
         for (const node of record.addedNodes) {
@@ -277,9 +275,7 @@ export function install(): () => void {
       tally.departed += departed.length
       if (arrived.length > FADE_ROWS_LIMIT) skip('arrived over the limit')
       if (subArrived.length > SUBTOOL_FADE_LIMIT) skip('sub-rows over the limit')
-      const subDeparted = departed.filter(item => item.sub).length
-      if (departed.length - subDeparted > EXIT_ROWS_LIMIT) skip('departed over the limit')
-      if (subDeparted > SUBTOOL_EXIT_LIMIT) skip('sub-rows departed over the limit')
+      if (departed.length > EXIT_ROWS_LIMIT) skip('departed over the limit')
       if (arrived.length > 0 && arrived.length <= FADE_ROWS_LIMIT) {
         for (const node of arrived) {
           // A box chat-fold is rolling open fades its own body; a row inside it
@@ -310,7 +306,7 @@ export function install(): () => void {
       }
       // A teardown (a session switch, a card closed whole) takes more rows than
       // one fade is worth: nothing is put back then.
-      const isTeardown = departed.length - subDeparted > EXIT_ROWS_LIMIT || subDeparted > SUBTOOL_EXIT_LIMIT
+      const isTeardown = departed.length > EXIT_ROWS_LIMIT
       if (departed.length > 0 && !isTeardown) {
         for (const { node, parent, before } of departed) {
           if (exit(node, parent, before)) tally.exited += 1

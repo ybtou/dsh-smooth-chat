@@ -2,6 +2,78 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.16-ci — 2026-12-07 (branch `ci`)
+
+### 三版兼容性核对：44 个标记 + 最近三个特性的行为级依据
+
+核对 `0.2.2-rc.5` / `0.2.3-alpha.3` / `0.2.3-alpha.4` 三版。标记层由 `npm run check:host` 覆盖，**行为层**这次逐条查了源码。
+
+### 标记层（`check:host` 全量输出）
+
+44 个标记全部在至少一个版本里有据；唯一「retired」的是 `data-plugin-css`（alpha.4 去掉了，rc.5 与 alpha.3 仍有，代码读它时容缺）。
+
+### 行为层：每个特性的依据与三版结论
+
+| 特性 | 依赖的形状 | rc.5 | alpha.3 | alpha.4 |
+| --- | --- | --- | --- | --- |
+| `chat-reveal` | `[data-streaming]` | ✓ | ✓ | ✓ |
+| `chat-table` | `[data-streaming]` + `div:has(> table)` | ✓ | ✓ | ✓ |
+| `chat-rise` 入场 | `data-step-process*`、`data-chat-flow` | ✓ | ✓ | ✓ |
+| `chat-rise` 子行退场 | `[data-current-subcall]` | **不生效** | **生效** | **不生效** |
+| `chat-fold` | `data-disclosure-*`、`data-step-process*` | ✓ | ✓ | ✓ |
+| `chat-follow` | `data-chat-flow`、`data-conversation-scroll` | ✓ | ✓ | ✓ |
+| `chat-wait` | `[data-chat-running]` | ✓ | ✓ | ✓ |
+| `sodium` | 样式表规则形状（不依赖标记） | ✓ | ✓ | ✓ |
+
+### 两条关键证据
+
+**1. 表格在三个版本里都是 `<div><table>`**
+
+`dsh-client-ui-primitives` 的 `renderTable`，rc.5（未压缩，可直接读）与 alpha.4（压缩）结构相同：
+
+```js
+jsx("div", { className: clsx(markdownCss.tableScroll, wide ? "md-table-wide" : markdownCss.tableFill),
+  children: jsxs("table", { children: [ … ] }) })
+```
+
+所以 `div:has(> table)` 在三个版本都命中**紧邻的包裹层**，不会误命中 markdown 根。
+
+**2. `data-streaming` 挂在 `AssistantMarkdown` 的根 div 上**
+
+```js
+jsx("div", { className: AssistantMarkdown_module_css_default.root, "data-streaming": streaming || void 0,
+  children: jsxs("div", { className: …body, children: [rendered, …] }) })
+```
+
+三版同一组件，`rendered`（markdown 树）是它的后代，所以 `[data-streaming] div:has(> table)` 的作用域成立。
+
+### 只读的标记：两个「新版才有的」不影响兼容
+
+| 标记 | rc.5 | alpha.3 | alpha.4 | 我读吗 |
+| --- | --- | --- | --- | --- |
+| `data-current-subcall` | 0 | 1 | 0 | **读**，作为子退场的武装信号 |
+| `data-subcalls` | 1 | 2 | 2 | 读 |
+| `data-subcalls-omitted` | **0** | 1 | 1 | **不读** |
+| `md-table-wide` | 3 | 6 | 6 | **不读** |
+
+rc.5 缺 `data-subcalls-omitted` 与 `data-current-subcall`，而这两个我都不依赖（后者正是「只在 alpha.3 生效」的判据）。
+
+### 子行退场在三版上的行为
+
+| 版本 | `subExitArmed` | 结果 |
+| --- | --- | --- |
+| rc.5 | 永不置真 | 子行直接消失，**无幽灵**，零额外开销 |
+| alpha.3 | 见到 `[data-current-subcall]` 即置真 | 退休子行上滑淡出 |
+| alpha.4 | 永不置真 | 同 rc.5 |
+
+这就是「只在 alpha.3 生效」的实现方式：**按形状判据，不读版本号**。
+
+### 没验证到的
+
+行为层是**从源码推导**的，不是在三台真机上跑出来的。rc.5 的 `renderTable` 未压缩、可直接读，证据最硬；alpha.3/alpha.4 是压缩产物，靠结构片段比对。
+
+`chat-table` 的 70vh 封顶在 rc.5 真机上是否合适，仍要眼睛判断。
+
 ## 0.5.15-ci — 2026-12-07 (branch `ci`)
 
 ### 子行退场的一闪一闪与卡顿：四处缺陷，两处直接成因

@@ -28,6 +28,7 @@ const PAGES = [
   { page: 'marker.html', entry: 'marker-entry.ts', bundle: 'marker.js' },
   { page: 'summary.html', entry: 'summary-entry.ts', bundle: 'summary.js' },
   { page: 'wait-line.html', entry: 'wait-line-entry.ts', bundle: 'wait-line.js' },
+  { page: 'message-fold.html', entry: 'message-fold-entry.ts', bundle: 'message-fold.js' },
   { page: 'rise.html', entry: 'rise-entry.ts', bundle: 'rise.js' },
   { page: 'overload.html', entry: 'overload-entry.ts', bundle: 'overload.js' },
 ]

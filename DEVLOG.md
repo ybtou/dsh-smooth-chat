@@ -2,6 +2,45 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.32 — 2026-12-06
+
+### 折叠你自己写的长消息：照上游 chat-fold/message-fold
+
+粘一大段提示词进去，气泡会占到一整屏。这一版把它折叠起来。
+
+### 行为
+
+- 气泡内容超过 `--dsh-claude-message-fold-cap`（320px）+ 渐隐（40px）时打上 `data-dsh-claude-message-fold="collapsed"`，样式表给 `max-height` + 两行渐变遮罩；
+- 气泡下方跟一个宿主风格的按钮：折叠时说 `展开全文`，展开后说 `收起`；
+- 按一下就地展开/收起，`preventDefault` + `stopPropagation` 抢在宿主的行处理器之前；
+- 展开状态按气泡记（`WeakMap`），宿主重渲染后仍在；
+- 短消息什么都不做，**连按钮都不出现**。
+
+### 两处必要的适配
+
+| 上游 | 本仓库 |
+| --- | --- |
+| 由 scheduler 的 measure/sync 两相驱动 | 自己没有 scheduler，改成在 `requestFrame` 的 `read`/`write` 两相里驱动：读高度在 `read`，写属性在 `write`，同一批只排一次 |
+| `copy()` + `copy.json` 取 `展开全文`/`收起` | 没有 i18n 层，按其它字符串的惯例内联中文 |
+
+### 新增的三个小件
+
+- `CHAT_READER_MESSAGE_ROW_SELECTOR`（`[data-chat-flow-kind="user"], [data-submission-echo]`）
+- `setAttributeIfChanged`（engine/dom，三行：值没变就不写，省一次样式 pass）
+- `message-fold.css`（manifest 注册，rank 203）
+
+### 一条有意保留的顺序
+
+上游注释说这个变动监视必须在 send-flight 的**之前**装，回显才会在被量之前就折好。本仓库的 `message-fold` 在 `chat-fold` 的 install 里紧跟 `processSummary` 之后创建，而 `send-flight` 属于 `chat-send`（order 更晚），所以顺序天然成立，注释里写明了这条依赖。
+
+### 规模与验证
+
+lib/client.js 282454 到 **291446** bytes；typecheck 通过；npm test 40/40；npm run test:dom **76/76** 连跑两次稳定；零引用导出 0；check:host 三版本 39 个标记全部存在。
+
+### 夹具 `test/dom/message-fold.html` 5 例
+
+超限气泡被折叠；按钮说 `展开全文`；按一下展开且词变 `收起`；再按折回；**两行短消息完全不折叠、也没有按钮**。
+
 ## 0.4.31 — 2026-12-06
 
 ### 把宿主的服务层搬进来，等待徽章是它的第一个消费者

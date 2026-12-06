@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>message fold: the reader own long message folds at a cap</title>
+<style>
+  /* The host bubble: a block the text wraps inside. */
+  .bubble { display: block; max-width: 420px; }
+  .bubble p { margin: 0 0 6px; }
+</style>
+<div id="root"></div>
+<script src="./message-fold.js"></script>
+<script>
+const { createMessageFold } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await frame(); await sleep(40); await frame(); await sleep(20) }
+
+/** A reader row the host mounts: the flow row, and the bubble inside it. */
+function readerRow(lines) {
+  const row = document.createElement('div')
+  row.className = 'flowItem'
+  row.setAttribute('data-chat-flow-kind', 'user')
+  const bubble = document.createElement('div')
+  bubble.className = 'bubble'
+  bubble.setAttribute('data-message-bubble', '')
+  bubble.innerHTML = Array.from({ length: lines }, (_, i) => `<p>line ${i + 1}</p>`).join("")
+  row.append(bubble)
+  document.getElementById('root').replaceChildren(row)
+  return { row, bubble }
+}
+
+const toggleOf = bubble => bubble.parentElement.querySelector(".dsh-claude-message-fold-toggle")
+const stop = createMessageFold()
+
+const run = async () => {
+  const { bubble } = readerRow(40)
+  await settle()
+  cases.push({
+    name: "a bubble taller than the cap is folded",
+    ok: bubble.getAttribute("data-dsh-claude-message-fold") === "collapsed",
+    detail: JSON.stringify(bubble.getAttribute("data-dsh-claude-message-fold")),
+  })
+  const toggle = toggleOf(bubble)
+  cases.push({
+    name: "a toggle says which way its press goes",
+    ok: toggle !== null && toggle.textContent === "展开全文",
+    detail: toggle === null ? "no toggle" : JSON.stringify(toggle.textContent),
+  })
+
+  toggle.click()
+  await settle()
+  cases.push({
+    name: "the press unfolds it and the words turn around",
+    ok: !bubble.hasAttribute("data-dsh-claude-message-fold") && toggleOf(bubble).textContent === "收起",
+    detail: "folded " + bubble.hasAttribute("data-dsh-claude-message-fold") + ", words " + JSON.stringify(toggleOf(bubble).textContent),
+  })
+
+  toggleOf(bubble).click()
+  await settle()
+  cases.push({
+    name: "the press again folds it back",
+    ok: bubble.getAttribute("data-dsh-claude-message-fold") === "collapsed" && toggleOf(bubble).textContent === "展开全文",
+    detail: JSON.stringify(bubble.getAttribute("data-dsh-claude-message-fold")),
+  })
+
+  const short = readerRow(2)
+  await settle()
+  cases.push({
+    name: "a short message is left alone, with no toggle under it",
+    ok: !short.bubble.hasAttribute("data-dsh-claude-message-fold") && toggleOf(short.bubble) === null,
+    detail: "folded " + short.bubble.hasAttribute("data-dsh-claude-message-fold") + ", toggle " + (toggleOf(short.bubble) !== null),
+  })
+
+  stop.stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

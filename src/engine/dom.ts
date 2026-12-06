@@ -13,6 +13,11 @@ export function buildElement(tag: string, className: string, text?: string) {
   return element
 }
 
+/** Write an attribute only when it would change: a no-op write still costs a style pass. */
+export function setAttributeIfChanged(element: Element, name: string, value: string) {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+}
+
 /** Whether the page has laid this element out: a header in a skipped subtree has no box yet. */
 export function rendered(element: Element) {
   return element.getClientRects().length > 0

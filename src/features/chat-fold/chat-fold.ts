@@ -3,6 +3,7 @@ import type { HostContext } from '@dsh-smooth-chat/engine/host'
 import type { Ui } from '../../core/feature'
 import { isChatFoldBusy } from './glide/busy'
 import { installChatFoldGlide } from './fold-glide'
+import { createMessageFold } from './message-fold'
 import { createProcessFold } from './process-fold'
 import { createProcessSummary } from './process-summary'
 import { createReasoningFold } from './reasoning-fold'
@@ -24,6 +25,8 @@ export function install(_ctx: HostContext, ui: Ui) {
   const stopProcess = createProcessFold()
   // The header's own sentence, drawn here so a count rolls instead of jumping.
   const summary = createProcessSummary()
+  // The reader's own pasted message folds at a cap, with a toggle under it.
+  const messageFold = createMessageFold()
   const stopGlide = installChatFoldGlide()
   ui.chatFold = { isBusy: isChatFoldBusy }
   return () => {
@@ -32,6 +35,7 @@ export function install(_ctx: HostContext, ui: Ui) {
     stopReasoning()
     stopProcess()
     summary.stop()
+    messageFold.stop()
     stopGlide()
     document.body.removeAttribute(CHAT_FOLD_ATTR)
   }

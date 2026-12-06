@@ -135,6 +135,9 @@ export const CHAT_GROUP_PART_REASONING = 'reasoning'
  * the part that is not the reasoning one — the row the reader reads.
  */
 export const CHAT_ANSWER_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="${ASSISTANT_STEP_KIND}"]:not([${CHAT_GROUP_PART_ATTRIBUTE}="${CHAT_GROUP_PART_REASONING}"])`
+
+/** The flow rows the reader's own words land in: a sent message, and the echo of one being sent. */
+export const CHAT_READER_MESSAGE_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="user"], ${SUBMISSION_ECHO_SELECTOR}`
 /** A process group's header control. */
 export const PROCESS_ACTIVITY_SELECTOR = 'button[data-process-activity]'
 /** A fold: the host's DisclosureRow, and every other control that opens and closes something. */

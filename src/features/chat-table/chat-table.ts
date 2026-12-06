@@ -6,39 +6,60 @@ import { observeSizeGroup, subscribeMutations } from '@dsh-smooth-chat/engine/bu
  *
  * The cap bounds what a table's arrival costs the page, but it also means the rows
  * past it are out of sight: without this the reader watches a frozen window while
- * the answer keeps writing below it. The box follows its own end only while the
- * reader is already at that end — a reader who scrolled up into the table owns the
- * position, and moving it would take the row they are reading away.
+ * the answer keeps writing below it.
  *
- * Nothing here runs per frame. A table reports its size through the shared
- * observer, and the follow is one write inside that report.
+ * Whether to follow is a state, not a measurement (streamdown's usePinnedScroll
+ * makes the same distinction). Asking "is the box at its end?" on every growth
+ * answers the wrong question: a table that adds ten rows in one commit opens a gap
+ * far past the threshold, and reading that gap as the reader having scrolled away
+ * freezes the box mid-answer — the pause a reader reports. Only the reader's own
+ * scroll moves the state; content growing never does. A programmatic write to the
+ * end lands the box at its end, so the scroll it fires keeps the state true.
  */
 
 /** How close to the end still counts as reading the end, in pixels. */
 const BOTTOM_PX = 24
 
-/**
- * Put a capped table back at its end when it grew while the reader was there.
- *
- * @param table - the table that reported a new size.
- */
-const followEnd = (table: Element) => {
-  const box = table.parentElement
-  if (box === null) return
-  // Not capped: the table is fully drawn and the transcript scrolls it, so there
-  // is no inner end to follow.
-  if (box.scrollHeight <= box.clientHeight + 1) return
-  const gap = box.scrollHeight - box.scrollTop - box.clientHeight
-  if (gap > BOTTOM_PX) return
-  box.scrollTop = box.scrollHeight
-}
-
 export function install() {
+  /** Per box: whether the reader is following its end. Absent means they are. */
+  const pinned = new WeakMap<HTMLElement, boolean>()
+  /** One listener set for every box watched, torn down with the feature. */
+  const listeners = new AbortController()
   const sizes = observeSizeGroup((entries) => {
     for (const entry of entries) followEnd(entry.target)
   })
   /** Tables already reporting their size, so a mutation storm does not re-add them. */
   const watching = new WeakSet<Element>()
+
+  /**
+   * Put a capped table back at its end when it grew while the reader was there.
+   *
+   * @param table - the table that reported a new size.
+   */
+  function followEnd(table: Element) {
+    const box = table.parentElement
+    if (box === null) return
+    // Not capped: the table is fully drawn and the transcript scrolls it, so there
+    // is no inner end to follow. One read answers it, before the write below.
+    if (box.scrollHeight <= box.clientHeight + 1) return
+    if (pinned.get(box) === false) return
+    box.scrollTop = box.scrollHeight
+  }
+
+  /**
+   * Start following a box's end, and let its own scrolling take that back.
+   *
+   * @param box - the element a table scrolls in.
+   */
+  const watchBox = (box: HTMLElement) => {
+    if (pinned.has(box)) return
+    pinned.set(box, true)
+    box.addEventListener('scroll', () => {
+      // The reader moving away from the end is the only thing that unpins it;
+      // this handler also runs for the write above, which lands at the end.
+      pinned.set(box, box.scrollHeight - box.scrollTop - box.clientHeight < BOTTOM_PX)
+    }, { passive: true, signal: listeners.signal })
+  }
 
   /**
    * Start following every table under a streaming answer.
@@ -55,6 +76,8 @@ export function install() {
       if (table.parentElement?.closest(STREAMING_SELECTOR) === null) continue
       watching.add(table)
       sizes.add(table)
+      const box = table.parentElement
+      if (box !== null) watchBox(box)
     }
   }
 
@@ -74,5 +97,6 @@ export function install() {
   return () => {
     stop()
     sizes.stop()
+    listeners.abort()
   }
 }

@@ -2,6 +2,71 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.13-ci — 2026-12-07 (branch `ci`)
+
+### 表格输出时的短暂暂停：跟随的判断从「量 gap」改成「记状态」
+
+### 机制
+
+`chat-table.ts` 的跟随每帧问一次「盒子在底部吗」：
+
+```ts
+const gap = box.scrollHeight - box.scrollTop - box.clientHeight
+if (gap > BOTTOM_PX) return        // ← 当作读者离开了
+box.scrollTop = box.scrollHeight
+```
+
+**问错了问题。** 表格一次提交十行时，gap 自然开到 290px——那不是读者滚走了，是内容刚长出来。代码把它读成「读者离开了」，于是不再跟随，盒子停在原地，答案继续往下写而读者看不见。**这就是那个短暂暂停。**
+
+streamdown 的 `usePinnedScroll` 把这件事分成两件：
+
+| 问题 | 谁回答 |
+| --- | --- |
+| 读者想跟随吗？ | **只有读者的滚动**能改它 |
+| 内容长了怎么办？ | 跟随就是了，与判断无关 |
+
+### 改法
+
+```ts
+const pinned = new WeakMap<HTMLElement, boolean>()
+// 读者的滚动是唯一能改变它的东西
+box.addEventListener('scroll', () => {
+  pinned.set(box, box.scrollHeight - box.scrollTop - box.clientHeight < BOTTOM_PX)
+}, { passive: true, signal })
+// 增长时只读状态，不读 gap
+if (pinned.get(box) === false) return
+box.scrollTop = box.scrollHeight
+```
+
+程序化写到底本身也触发 `scroll`，而写完之后确实在底部，所以那次事件把状态保持为 true——不会自锁。
+
+顺带少两次布局读：原来每次要读 `scrollHeight` / `clientHeight` / `scrollTop` 三样才算得出 gap，现在先读状态，未封顶或读者已离开时**一次都不读**。
+
+### 反向验证（`test/dom/table-pin.html`，3 例）
+
+把状态改回 gap 判断，第二条立刻红：
+
+```
+✖ a burst of rows does not leave the table behind
+  the box sits 290px from its end after ten rows landed
+```
+
+改回 → 90/90。**290px 的落后就是用户说的暂停**，不是估计。
+
+三条用例：
+
+| 用例 | 钉住什么 |
+| --- | --- |
+| the table overflows its cap | 前提成立（内容 480px vs 盒 200px） |
+| a burst of rows does not leave the table behind | 一次十行仍然跟到底 |
+| a reader who scrolled up keeps their place | 读者滚上去后，新行不能把他拽回底部 |
+
+第三条是护栏：状态化不能把「读者拥有位置」这条一起改掉。
+
+### 规模与验证
+
+lib/client.js 308214 → **308643** bytes（+429，多了一个 WeakMap、一个 scroll 监听与 AbortController 清理）；typecheck 通过；npm test **40/40**；npm run test:dom **90/90**（新增 3 条）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.12-ci — 2026-12-07 (branch `ci`)
 
 ### 展开工具调用时越界：滑行在门拥有高度时没有落地（**待真机验证**）

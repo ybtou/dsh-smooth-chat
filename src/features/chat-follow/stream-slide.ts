@@ -236,6 +236,12 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const holdCheck = () => {
     if (foldBusy() && !readerAway()) {
+      // A door owns the height while it moves. A slide still carrying a distance
+      // draws the column below its place, and the body the door is opening then
+      // reaches past the bottom of that offset: the opened row overlaps what
+      // follows it. The slide lands here instead, and the host's own write stands
+      // as the door's height change already masks the step.
+      slide.stop()
       sync()
       if (column !== null) hold.mark(column)
       return

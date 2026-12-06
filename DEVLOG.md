@@ -2,6 +2,65 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.12-ci — 2026-12-07 (branch `ci`)
+
+### 展开工具调用时越界：滑行在门拥有高度时没有落地（**待真机验证**）
+
+### 机制
+
+`chat-fold` 的门在展开时动画自己的 `height`，同时 `chat-follow` 的滑行还在把列画低（`translateY`，最多 ±320px）。两者叠加，展开的行就伸到了列的偏移之下，越过容器底部。
+
+`stream-slide.ts` 的 `holdCheck` 本来就有「门在动时让位」的分支，但它只做了 `sync()` + `hold.mark()`，**没有停掉已经在跑的滑行**：
+
+```ts
+if (foldBusy() && !readerAway()) {
+  sync()
+  if (column !== null) hold.mark(column)
+  return          // ← 滑行继续画低
+}
+```
+
+这条在弹簧版本（`bc1f80c`）里修过，回退到 `20c5db4` 时一起丢了。这次重新加回：
+
+```ts
+slide.stop()   // 落地：距离清零、transform 移除
+```
+
+### 一条我试过但撤掉的修法
+
+先怀疑 `rollOpen` 里 `foldHeightCapped` 的早退分支不标记 busy，于是加了 `markChatFoldBusy(0)`。写夹具实测**推翻了前提**：
+
+```
+max-height 200px, content 882px against box 200px
+```
+
+box 高度**正好等于** cap（200 == 200），`foldHeightCapped` 判的是 `height > ceiling + 0.5`，返回 **false**。`geometry.ts` 的注释也写明了这种「已经坐在 cap 上」的情况 roll 到该高度是对的。那个分支只在宿主应用 cap 前的一帧成立，是瞬态，夹具无法稳定复现。
+
+**改动已撤回**——没有证据支持它必要。
+
+### 没有夹具，说清楚为什么
+
+写了两版夹具，都没能触发滑行：
+
+- 第一版：内容没超出容器（96px < 400px），`moved === 0`，滑行被拒；
+- 第二版：补足内容、加了 `[data-chat-running]` 与 `[data-streaming]` 标记，列仍被画低 **0.0px**——`startSlide` 的触发条件还有我没摸到的一环（`resyncPending` 基线、`scroll-owner` 的 reader 状态、或 `ui.chatSend` 的接线）。
+
+继续调夹具是往一个我还没理解的门里塞数据。**两个夹具都删了**：第二版的「门拥有高度时滑行落地」是**假绿**——本来就没有滑行，`transform` 当然是 0。
+
+### 所以这条修复的证据是什么
+
+只有机制，没有实测：
+
+1. `slide-stop.html` 已经证明 `stop()` 会清零距离并移除 `transform`（那条用例是真的）；
+2. `holdCheck` 调用 `stop()` 是代码审查可见的一行；
+3. 叠加模型（门动画 height + 滑行动画 translateY）能解释用户看到的越界。
+
+**这不等于验证过。** 真机上展开一个工具调用，如果仍然越界，说明 `holdCheck` 在那一刻没有被调用（`onResize` 没跑），要往 ResizeObserver 那一层查。
+
+### 规模与验证
+
+lib/client.js 308190 → **308214** bytes（+24，一行调用与注释）；typecheck 通过；npm test **40/40**；npm run test:dom **87/87**（夹具已删，数字与修改前相同）；零引用导出 0。
+
 ## 0.5.11-ci — 2026-12-06 (branch `ci`)
 
 ### 版本号带渠道标识：`ci` / `dev` / `rc` / `release`

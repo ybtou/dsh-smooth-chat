@@ -2,6 +2,46 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.11-ci — 2026-12-06 (branch `ci`)
+
+### 版本号带渠道标识：`ci` / `dev` / `rc` / `release`
+
+同一个源码从四个渠道出构建，构建自己要说清是哪一个——运行中的页面读到 `window.__dshSmoothChatVersion` 就该能分辨，不用去翻仓库。
+
+新增 `scripts/version.mjs`，四种渠道一键切换：
+
+```
+npm run channel ci        0.5.11-ci
+npm run channel dev       0.5.11-dev
+npm run channel rc        0.5.11-rc.1
+npm run channel rc 2      0.5.11-rc.2
+npm run channel release   0.5.11
+```
+
+脚本先剥掉已有的渠道后缀再加新的，所以来回切不会叠成 `0.5.11-ci-dev`。
+
+### 为什么 `release` 是去掉后缀，不是写成 `-release`
+
+按 semver，`0.5.11-release` 是**预发布**，排序**低于** `0.5.11`。写成 `-release` 的话，正式版反而比自己还低，npm 不会把它当成升级目标。所以正式渠道的标识就是「没有后缀」。
+
+三条预发布标识（`ci` / `dev` / `rc.N`）都排在正式版之前，这是有意的：候选不该盖过它自己的正式版。
+
+### 用法写在脚本自己里
+
+`scripts/version.mjs` 的头注释带着四种渠道的调用示例和那条 semver 理由，`npm run channel` 没有参数时会打印用法。渠道是构建动作，用法跟着脚本走，不另记他处。
+
+### 构建产物里的验证
+
+`scripts/build.mjs` 把 `pkg.version` 原样写进 `window.__dshSmoothChatVersion`，没有任何格式假设，所以只改 `package.json` 就够：
+
+```
+window.__dshSmoothChatVersion = "0.5.11-ci"
+```
+
+### 规模与验证
+
+lib/client.js 308190 → **308194** bytes（只多了渠道后缀的 4 个字符）；typecheck 通过；npm test **40/40**；npm run test:dom **87/87**；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.10 — 2026-12-06 (branch `ci`)
 
 ### 表格：按 streamdown 的做法封顶，跳变从「无上限」变成「固定 173px」

@@ -32,6 +32,7 @@ const PAGES = [
   { page: 'sodium.html', entry: 'sodium-entry.ts', bundle: 'sodium.js' },
   { page: 'reveal-gaps.html', entry: 'reveal-gaps-entry.ts', bundle: 'reveal-gaps.js' },
   { page: 'reveal-blank.html', entry: 'reveal-blank-entry.ts', bundle: 'reveal-blank.js' },
+  { page: 'table-capped.html', entry: 'table-capped-entry.ts', bundle: 'table-capped.js' },
   { page: 'rise.html', entry: 'rise-entry.ts', bundle: 'rise.js' },
   { page: 'overload.html', entry: 'overload-entry.ts', bundle: 'overload.js' },
 ]

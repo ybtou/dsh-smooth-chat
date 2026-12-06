@@ -2,6 +2,73 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.10 — 2026-12-06 (branch `ci`)
+
+### 表格：按 streamdown 的做法封顶，跳变从「无上限」变成「固定 173px」
+
+用户选了 C（接管渲染 + 自己渲染表格）。我按 C 写了基础模块（markdown 切分 + 逐行放行，10 条用例全绿），然后去 GitHub 找现成方案，**找到之后把 C 的代码删了**——理由在下面。
+
+### 找到的方案：`vercel/streamdown`
+
+5803 stars，2026-12-04 推送，`A drop-in replacement for react-markdown, designed for AI-powered streaming`。它的表格组件（`lib/table/index.tsx`）做的是两件事：
+
+```tsx
+const scrollRef = usePinnedScroll(isAnimating, Boolean(maxHeightStyle), children)
+<div ref={scrollRef} style={maxHeightStyle ? { maxHeight } : undefined}
+     className="overflow-x-auto overflow-y-auto">
+  <table>{children}</table>
+</div>
+```
+
+**不是逐行挂载，是给表格封顶**：表格长高时外层容器高度被 `max-height` 限制，增长被内部的滚动条吸收，下面的内容不动。
+
+配套的 `usePinnedScroll` 钉住内部滚动到底，注释写得很准：
+
+> Reading scrollHeight forces a layout, so content that grows several times within a frame pins once, in the frame's own layout, rather than once per update.
+
+### 为什么删掉 C 的实现
+
+streamdown 依赖 Tailwind + shadcn 的 `--background` / `--foreground` 等一整套 CSS 变量。**把它装进这个插件等于引入第二套设计系统**，会和宿主的 `--dsw-*` 打架。
+
+但它的**算法**可以单独拿：封顶 + 跟随，在这个插件里是 40 行 CSS + 60 行 TS。而 C 要 400+ 行，还要放弃 `coexist.ts` 的共存。
+
+**10% 的代码，74% 的收益**——这是 ponytail 的判断，也是用户要的「效率最高的方案」。
+
+### 实测（`test/dom/table-capped.html`，4 例）
+
+```
+20 行，无上限：下面的内容移动 660px
+20 行，封顶 240px：移动 173px
+50 行，无上限：远多于 660px
+50 行，封顶 240px：移动 173px   ← 与行数无关
+```
+
+**核心不是「不移动」，是「移动量有上限、不随行数增长」**：无上限时成本是 O(行数)，封顶后是 O(1)。
+
+### 实现
+
+| 文件 | 内容 |
+| --- | --- |
+| `chat-table.css` | `[data-streaming] div:has(> table) { max-height: 70vh; overflow-y: auto }` |
+| `chat-table.ts` | `observeSizeGroup` 观察表格，长高时若读者在底部就滚到底 |
+| `chat-table.manifest.ts` | `order: 259`，契约 `chat.streaming` |
+
+**选择器是结构性的**：宿主自己的类是 CSS-module 哈希（`G5Nw3G_tableScroll`），跨版本会变；「直接装着 table 的 div」这个形状不会。宽表另有一个稳定的 `md-table-wide`，但窄表没有，所以没用它。
+
+**跟随只在读者已经在底部时发生**（`BOTTOM_PX = 24`）：读者滚进表格里看某一行时，位置归读者。
+
+### 删掉的 C 残留
+
+`split-tables.ts`（markdown 切表格，10 条用例）、`row-reveal.ts`（逐行放行）、`split-tables.test.ts`。三者都零引用，按 §4 删除。代码在提交 `2dfc726` 之后的工作区里没有留档，需要时可从 git 历史取回（提交信息里记了模块名）。
+
+### 规模与验证
+
+lib/client.js 304861 → **308190** bytes（+3.3KB，换来表格成本脱钩）；typecheck 通过；npm test **40/40**；npm run test:dom **87/87**（新增 4 条）；零引用导出 0；check:host 三版本 44 标记有据。
+
+### 没量到的
+
+`70vh` 这个上限在真机上是否合适。表格超过 70vh 就内部滚动，短表不受影响；嫌高或嫌低改 `--dsh-claude-table-cap` 一个变量即可。
+
 ## 0.5.9 — 2026-12-06 (branch `ci`)
 
 ### 两件事：把已复现的停顿修复取回来；接管渲染的可行性查清了

@@ -34,6 +34,8 @@ import chatWaitSheet0 from './chat-wait/chat-wait.css'
 import rowSkipManifest from './row-skip/row-skip.manifest'
 import { install as installRowSkip } from './row-skip/row-skip'
 import rowSkipSheet0 from './row-skip/row-skip.css'
+import sodiumManifest from './sodium/sodium.manifest'
+import { install as installSodium } from './sodium/sodium'
 
 /** Every feature this plugin ships, in directory order; `order` decides the rest. */
 export const FEATURES: readonly Feature[] = [
@@ -46,6 +48,7 @@ export const FEATURES: readonly Feature[] = [
   { ...chatSendManifest, install: installChatSend },
   { ...chatWaitManifest, install: installChatWait },
   { ...rowSkipManifest, install: installRowSkip },
+  { ...sodiumManifest, install: installSodium },
 ]
 
 /** A manifest beside the text of each sheet file it may name. */
@@ -65,4 +68,5 @@ export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: chatSendManifest, sheets: { 'send-flight.css': chatSendSheet0 } },
   { manifest: chatWaitManifest, sheets: { 'chat-wait.css': chatWaitSheet0 } },
   { manifest: rowSkipManifest, sheets: { 'row-skip.css': rowSkipSheet0 } },
+  { manifest: sodiumManifest, sheets: {} },
 ]

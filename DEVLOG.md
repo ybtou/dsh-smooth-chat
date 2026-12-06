@@ -2,6 +2,60 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.0 — 2026-12-06 (branch `ci`)
+
+### 移植 `sodium`：把宿主那些贵的间距规则就地改写（CI 分支第一件）
+
+在 `ci` 分支上做，main 不动。
+
+### 它做什么
+
+宿主的间距规则是这种形状（`ChatView.module.css`）：
+
+```css
+:is(.column, [data-slot="conversation.chat.flow"]) > [data-chat-group-part="response"]:not([hidden]):not(:empty)
+  + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(...)) { --dsh-chat-flow-gap: 12px; }
+```
+
+「兄弟组合 + 多重 `:not` + `:is` + `:has`」，浏览器要为每个可能的元素重新求值。sodium 用 CSSOM 把这些规则**就地替换**成读 `data-dsh-claude-flow-child` 的简单选择器，并给每个 flow 子元素维护那个属性。
+
+### 移植的件
+
+| 文件 | 大小 | 处置 |
+| --- | --- | --- |
+| `engine/sheet-rewrite.ts` | 3.9KB | 原样，零 import |
+| `features/sodium/selector-shape.ts` | 1.8KB | 原样 |
+| `features/sodium/flow-items.ts` | 3.3KB | 原样 |
+| `features/sodium/members.ts` | 5.4KB | 原样 |
+| `features/sodium/sodium-engine.ts` | 7.2KB | 原样 |
+| `features/sodium/sodium.ts` | 1.8KB | **重写入口** |
+| `features/sodium/sodium.manifest.ts` | 新建 | id `sodium`，order 5，无样式表 |
+
+`src/contracts/dom.ts` 补了 11 个标记：`PLUGIN_SHEET_OWNER_ATTRIBUTE` / `PLUGIN_SHEET_PATH_ATTRIBUTE` / `PLUGIN_STYLE_PATH_ATTRIBUTE` / `PLUGIN_SHEET_SELECTOR` / `CHAT_FLOW_SLOT_SELECTOR` / `CHAT_NODE_SELECTOR` / `FLOW_BLOCK_SELECTOR` / `CHAT_STEERING_BATCH_SELECTOR` / `PENDING_STEERING_SELECTOR` / `TURN_PROCESS_ROW_KIND` / `CHAT_GROUP_PART_RESPONSE`。
+
+上游那 24KB 里有 6.8KB 是设置行与文案，本仓库没有设置页，所以入口重写为：**没有开关，安装即按改写表行动**，认得的规则改写、认不得的原样留着。
+
+### 安全性质：fail closed（4 条用例钉住）
+
+`test/dom/sodium.html`：
+
+1. 宿主加载器**没打标记**的样式表一字不动
+2. 打了标记但**改写表不认得**的规则也一字不动
+3. 安装之后**新注入**的样式表同样不动（head 有看守）
+4. teardown 之后两份样式表都回到宿主原样
+
+四条都在改代码后仍绿，但性质本身是：**只动它认得的东西，其余原样，且全部可恢复**。这条比它在真机上省多少毫秒更重要。
+
+### 规模与验证
+
+lib/client.js 291134 → **303623** bytes（+12.5KB）；typecheck 通过；npm test 40/40；npm run test:dom **75/75**；零引用导出 0。
+
+### 还没量到的
+
+它在真机上**是否真的省时间**仍然没量。`members.ts` 里每条改写都带占位符（`{item}` / `{running}` / `{textInteraction}`），由 `selector-shape` 从**页面当前的宿主样式表**里解析真实的哈希类名——如果本机 DSH 的样式表没有 `data-plugin` / `data-plugin-css` 标记，`sheetsOf()` 一个也找不到，整个改写**静默不生效**（这正是上面第 1 条用例证明的行为）。
+
+所以在真机上验证它的第一步不是看帧率，而是看它有没有真的改写：控制台里 `document.head.querySelectorAll("style[data-plugin]").length` 如果为 0，说明宿主的加载器没打标记，这条路径在本机是空转。
+
 ## 0.4.33 — 2026-12-06
 
 ### 子调用行的退场淡入移除：它会跳布局，也会卡

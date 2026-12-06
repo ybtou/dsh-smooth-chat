@@ -178,3 +178,23 @@ export const TOOL_CALL_KIND = 'tool-call'
 
 /** The header copies a summary stands in for: every direct child not hidden from assistive tech. */
 export const PROCESS_HEADER_LABEL_SELECTOR = ':scope > :not([aria-hidden="true"])'
+
+/** How the host's loader tags a sheet it injected: the owning package, and the sheet's path in it. */
+export const PLUGIN_SHEET_OWNER_ATTRIBUTE = 'data-plugin'
+export const PLUGIN_SHEET_PATH_ATTRIBUTE = 'data-plugin-css'
+export const PLUGIN_STYLE_PATH_ATTRIBUTE = 'data-path'
+export const PLUGIN_SHEET_SELECTOR = 'style[data-plugin]'
+
+/** The flow's own slot and the node seat each flow child holds. */
+export const CHAT_FLOW_SLOT_SELECTOR = '[data-slot="conversation.chat.flow"]'
+export const CHAT_NODE_SELECTOR = '[data-slot="conversation.chat.node"]'
+/** One mounted flow child, by the key the host gives it. */
+export const FLOW_BLOCK_SELECTOR = '[data-chat-flow-key]'
+/** A batch of steering messages the host admits under one claim. */
+export const CHAT_STEERING_BATCH_SELECTOR = '[data-chat-steering-batch]'
+/** An opening input that is still waiting to be admitted. */
+export const PENDING_STEERING_SELECTOR = '[data-pending-steering]'
+/** The flow kind a turn's process group row carries. */
+export const TURN_PROCESS_ROW_KIND = 'turn-process'
+/** The group part an assistant step carries when it is the answer rather than reasoning. */
+export const CHAT_GROUP_PART_RESPONSE = 'response'

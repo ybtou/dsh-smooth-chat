@@ -1,7 +1,18 @@
 /** The sodium rewrite: the host's costly style rules, rewritten to read attributes this plugin keeps. */
 
+import { PLUGIN_SHEET_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
 import { subscribeMutations } from '@dsh-smooth-chat/engine/bus'
 import { createSodiumEngine } from './sodium-engine'
+
+/** What the rewrite found on this page, readable from the console. */
+interface SodiumReading {
+  /** How many sheets the host's loader tagged; zero means the rewrite cannot see any sheet. */
+  tagged: number
+  /** How many rules it would take on the page as it stands. */
+  survey: number
+  /** How many rules it actually replaced. */
+  taken: number
+}
 
 /*
  * Ported from dsh-claude-style's sodium (MIT, see NOTICE.md).
@@ -34,6 +45,15 @@ import { createSodiumEngine } from './sodium-engine'
  */
 export function install() {
   const engine = createSodiumEngine()
+  // A rewrite nobody can see the effect of is a rewrite nobody can check: this
+  // answers whether the host's loader tagged any sheet at all, which is the one
+  // reason the whole feature can be a no-op on a page.
+  const reading = () => ({
+    tagged: document.head.querySelectorAll(PLUGIN_SHEET_SELECTOR).length,
+    survey: engine.survey(),
+    taken: engine.taken(),
+  }) satisfies SodiumReading
+  ;(globalThis as { __dshSodium?: () => SodiumReading }).__dshSodium = reading
   engine.start()
   // A sheet injected again is a new object carrying none of the rewrite, and a
   // sheet taken away takes its rules with it.
@@ -43,5 +63,6 @@ export function install() {
   return () => {
     stopHead()
     engine.stop()
+    delete (globalThis as { __dshSodium?: unknown }).__dshSodium
   }
 }

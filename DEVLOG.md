@@ -2,6 +2,67 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.1 — 2026-12-06 (branch `ci`)
+
+### sodium 在三个版本上都是空转：宿主的加载器根本不给样式表打标记
+
+移植完先问一个比帧率更要紧的问题：它到底有没有在改。答案是没有。
+
+`sodium-engine.sheetsOf()` 靠 `data-plugin` + `data-plugin-css`（或 `data-path`）在 `<head>` 里认领样式表。我扫了三个版本的 bundle：
+
+| 版本 | `data-plugin-css` | `data-path`（作为样式表标记） |
+| --- | --- | --- |
+| 0.2.2-rc.5 | 有 | — |
+| 0.2.3-alpha.3 | **没有** | **没有** |
+| 0.2.3-alpha.4 | **没有** | **没有** |
+
+上游能靠标记是因为它**就是宿主的皮肤**，宿主的加载器就是它的加载器。本插件是第三方，而这三个装配体不给自己的 `<style>` 打标记：`sheetsOf()` 一个也找不到，整份改写**静默不生效**。
+
+### 改法：标记只当捷径，不当条件
+
+认领得到的样式表先用；**一张都没认领到就遍历页面暴露的所有样式表**，交给改写表自己判断。跨域表读 `cssRules` 会抛，按单表 try/catch 跳过。
+
+安全性没有变：**看什么**变宽了，**改什么**没变——形状不符的规则仍然一字不动（fail closed 那四条用例仍在）。
+
+### 效果做成可读的
+
+```js
+window.__dshSodium()   // { tagged, survey, taken }
+```
+
+- `tagged`：宿主打了标记的样式表数量。**为 0 时它会去遍历所有表，所以 0 不再等于空转**
+- `survey`：按当前页面它**打算**改的规则数
+- `taken`：它**实际**改掉的规则数
+
+引擎补了一个 `taken()`（`held` 的规则总数），teardown 时把这个全局删掉。
+
+### 正向用例：改写真的开火了
+
+先前只证明了 fail closed（四条都是"不动"）。这一版加了一条真的会改写的：夹具里放宿主 `ChatView.module.css` 那条原始规则（`GAP_AFTER_RESPONSE` 的完整选择器，两个复杂选择器用 `, ` 连着，`{item}` 反向引用两处同为 `.flowItem`），断言：
+
+```
+✔ a rule the table recognizes is rewritten to read the flow-child mark
+  { "taken": 1, rules: ["... [data-dsh-claude-flow-child] ..."] }
+```
+
+踩了两次坑才成：第一次只放了一个复杂选择器（模板是整条，匹配不上）；第二次两处类名不同（`{item}` 是反向引用，必须一致）。
+
+### `check:host` 的一处修正
+
+新标记让检查从 39 涨到 44，其中 `data-plugin-css` 在 alpha.4 里不存在——它是宿主**退掉的**旧写法（rc.5 有），而读取方两处都试。脚本原来只查最新版，于是报"1 missing"。改成：**没有任何版本带它**才算缺失；被最新版退掉的单独计入 `retired`。
+
+```
+all 44 marks present in a served version (1 retired by 0.2.3-alpha.4, still read on older ones)
+```
+
+### 规模与验证
+
+lib/client.js 303623 → **304243** bytes；typecheck 通过；npm test 40/40；npm run test:dom **78/78**；零引用导出 0；check:host 三版本 44 标记全部有据。
+
+### 仍然没量到的
+
+它在本机真机上**省不省时间**。现在能改写的前提（正向前提）已经证明成立，但宿主的规则是否真的贵，仍然缺那份 `Recalculate Style` 的读数。
+
 ## 0.5.0 — 2026-12-06 (branch `ci`)
 
 ### 移植 `sodium`：把宿主那些贵的间距规则就地改写（CI 分支第一件）

@@ -20,14 +20,40 @@ export function matchesAdapterSheet(node: Element, adapter: SodiumAdapter): bool
   return path !== null && adapter.modulePath !== undefined && path === adapter.modulePath
 }
 
-/** The sheets on the page that one adapter names, as the loader tagged them. */
+/**
+ * The sheets one adapter should look at.
+ *
+ * Upstream finds them by the tag its own loader writes (`data-plugin` with
+ * `data-plugin-css`, or `data-path`): it ships as the host's skin, so the host's
+ * loader is its loader. This plugin is a third party to that loader, and the
+ * assemblies it serves tag nothing — measured on 0.2.3-alpha.4, whose bundle
+ * carries neither attribute on a style element. Requiring the tag would make the
+ * whole rewrite a silent no-op there.
+ *
+ * So the tag is a shortcut, not the rule: tagged sheets first, and when none is
+ * tagged every sheet the page exposes is offered to the adapter. The rewrite
+ * itself still decides — a rule whose selector is not shaped the way the table
+ * expects is left alone — so widening the search changes what is *looked at*, not
+ * what is *changed*.
+ */
 function sheetsOf(adapter: SodiumAdapter) {
-  const sheets: CSSStyleSheet[] = []
+  const tagged: CSSStyleSheet[] = []
   for (const node of document.head.querySelectorAll<HTMLStyleElement>(PLUGIN_SHEET_SELECTOR)) {
     if (!matchesAdapterSheet(node, adapter)) continue
-    if (node.sheet !== null) sheets.push(node.sheet)
+    if (node.sheet !== null) tagged.push(node.sheet)
   }
-  return sheets
+  if (tagged.length > 0) return tagged
+  const all: CSSStyleSheet[] = []
+  for (const sheet of document.styleSheets) {
+    // A cross-origin sheet answers no rules; asking is what throws.
+    try {
+      void sheet.cssRules.length
+    } catch {
+      continue
+    }
+    all.push(sheet)
+  }
+  return all
 }
 
 /**
@@ -151,6 +177,10 @@ export function createSodiumEngine() {
       keep([])
       reportLost()
       if (stranded.length > 0) reportError(new Error(`sodium: ${stranded.join('; ')} no longer read as the rewrite left them and stay written`))
+    },
+    /** How many rules the rewrite holds right now: the ones it actually replaced. */
+    taken() {
+      return held.reduce((count, entry) => count + entry.rules.length, 0)
     },
     /** How many rules the rewrite would take on the page as it stands. */
     survey() {

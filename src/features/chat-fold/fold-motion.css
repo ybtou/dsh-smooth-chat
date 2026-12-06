@@ -53,3 +53,18 @@ body[data-dsh-smooth-chat] [data-dsh-claude-reason-window] [data-dsh-claude-reas
 body[data-dsh-smooth-chat] [data-dsh-claude-reason-window][data-dsh-claude-reason-capped] [data-dsh-claude-reason-text] {
   will-change: transform;
 }
+
+/* The host adds an 8px gap under an expanded group header (ChatGroupSeat's
+   .title[aria-expanded="true"] { padding-bottom: 8px }). Left there, the gap
+   stays standing while the body collapses, so the rows below sit 8px low for the
+   length of the roll and jump when it lands, and the body's own first row starts
+   inside the header's padding instead of below it. Moving the same 8px onto the
+   body makes it part of what opens and closes. Upstream states this pair in
+   fold.css, beside its process-summary rules; the number is the host's own. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-step-process] button[data-process-activity][aria-expanded="true"] {
+  padding-bottom: 0;
+}
+
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-step-process] > [data-step-process-body]:not([hidden]) {
+  margin-top: 8px;
+}

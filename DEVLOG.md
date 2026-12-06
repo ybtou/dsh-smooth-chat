@@ -2,6 +2,49 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.29 — 2026-12-06
+
+### 过程组展开时头部那 8px 间距留在原地：照上游 fold.css 把它挪到 body 上
+
+按 §6 先去上游找。上游 chat-fold 有一份我这边**从来没有**的 fold.css（我只有 fold-motion.css），它末尾是两条规则：展开时把头部的 padding-bottom 归零，把同一个 8px 写到 [data-step-process-body] 的 margin-top 上。
+
+### 为什么是 8px
+
+读 alpha.4 的 ChatGroupSeat.module.css，8 这个数就是宿主自己的：
+
+```css
+.title[aria-expanded=true] { padding-bottom: 8px; }
+```
+
+展开时宿主给头部加 8px 下间距。间距留在头部，它就**不随 body 一起收放**：收起时 body 已经缩到 0，那 8px 还立着，下面的行进多走 8px、落地时再跳回来；展开时 body 的第一行从头部 padding 里面开始，而不是在它下面。把同一个 8px 挪到 body 的 margin-top，它就成为打开/关闭的那部分。
+
+### 改法
+
+把这两条写进 fold-motion.css（我的 chat-fold 只挂这一份样式表），门控属性用本仓库的 data-dsh-smooth-chat 加 data-dsh-claude-chat-fold。
+
+### 规模与验证
+
+lib/client.js 256736 到 **259548** bytes（fold-motion.css 3799 到 4646）；typecheck 通过；npm test 37/37；npm run test:dom **63/63**；零引用导出 0；check:host 三版本 39 个标记全部存在。
+
+### 没做到的部分（要说清）
+
+用户报的是「展开时越界」——内容压到下面的行上。我只找到并移植了上游这一对**间距**规则，**没有在真机上确认它修的就是那个越界**。
+
+从源码看，宿主 ChatGroupSeat.module.css 里 body 是：
+
+```css
+.body { max-height: min(400px, 50vh); overflow-y: auto; }
+.expandedBody { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+```
+
+展开模式下 body 是 overflow visible 且没有高度上限，盒子应该等于内容——**除非 roll 在它上面留了一个没清掉的行内 height**。滚动的 foldBeginHeightClip 只写 overflow 与 boxSizing，高度由 WAAPI 承担；如果 onfinish 因任何原因没来（foldConfirmCollapsed 的兜底路径），行内高度不会自己消失。
+
+这条线需要那一行真实的 DOM（[data-step-process] 与 [data-step-process-body] 的 style 与 class 属性）才能定论。
+
+### 量过但没改
+
+上游 fold-glide-parts.ts 的 foldVisibleReach（遍历所有裁剪祖先算可见行程）我这边在 glide/geometry.ts 里已有同形状的实现：overflowX/Y 为 visible 就跳过，逻辑一致，不移植。
+
 ## 0.4.28 — 2026-12-06
 
 ### 表格流式：量了一遍，插件不是那笔开销；把面板补齐成能定论的样子

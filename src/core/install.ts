@@ -9,6 +9,7 @@
  * panel acts on the page instead of only recording a wish.
  */
 
+import { bindHostServices } from '../engine/host-services'
 import { closeHostSeats } from '@dsh-smooth-chat/engine/host'
 import { installProfiler } from '@dsh-smooth-chat/engine/profiler'
 import type { HostContext } from '@dsh-smooth-chat/engine/host'
@@ -60,6 +61,9 @@ function ownedByPeer(feature: Feature) {
  *     body attributes and the sheets.
  */
 export function installChatMotion(ctx: HostContext) {
+  // The host services answer from here on; every accessor falls back to the
+  // DOM when the host does not provide one (engine/host-services.ts).
+  bindHostServices(ctx)
   parkForeignSheets()
   document.body.setAttribute(STYLE_STAMP_ATTR, PACKAGE_NAME)
   const version = (globalThis as { __dshSmoothChatVersion?: string }).__dshSmoothChatVersion

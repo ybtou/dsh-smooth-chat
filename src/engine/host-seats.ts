@@ -9,6 +9,7 @@
 
 import { COMPOSER_INPUT_SELECTOR, CONVERSATION_SCROLL_SELECTOR, CONVERSATION_SESSION_ATTRIBUTE, CONVERSATION_SESSION_SELECTOR, PHASE_ATTRIBUTE } from '@dsh-smooth-chat/contracts/dom'
 import { subscribeMutations } from './bus'
+import { currentSessionId } from './host-services'
 import { closestFrom } from './dom'
 
 /** Whether `element` is still the document's first match: connected, matching itself, and with no earlier sibling subtree holding one. The walk is short for seats the host mounts once and replaces whole. */
@@ -129,9 +130,15 @@ export function conversationSessionId(host: Element | null | undefined) {
   return typeof id === 'string' ? id : null
 }
 
-/** The id of the session the page shows, or null while none is chosen (D91). */
+/**
+ * The id of the session the page shows, or null while none is chosen (D91).
+ *
+ * The host services answer it when they are there, which is the id the shell
+ * itself reads; the conversation element carries the same id and answers for an
+ * older host, which is what keeps one build serving every version (D3).
+ */
 export function conversationSession(): string | null {
-  return conversationSessionId(findConversationSession())
+  return currentSessionId() ?? conversationSessionId(findConversationSession())
 }
 
 /**

@@ -27,6 +27,7 @@ const PAGES = [
   { page: 'flight.html', entry: 'flight-entry.ts', bundle: 'flight.js' },
   { page: 'marker.html', entry: 'marker-entry.ts', bundle: 'marker.js' },
   { page: 'summary.html', entry: 'summary-entry.ts', bundle: 'summary.js' },
+  { page: 'wait-line.html', entry: 'wait-line-entry.ts', bundle: 'wait-line.js' },
   { page: 'rise.html', entry: 'rise-entry.ts', bundle: 'rise.js' },
   { page: 'overload.html', entry: 'overload-entry.ts', bundle: 'overload.js' },
 ]

@@ -2,6 +2,53 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.31 — 2026-12-06
+
+### 把宿主的服务层搬进来，等待徽章是它的第一个消费者
+
+上游那 14 个文件的 `chat-wait`，真正缺的不是"画那行字"，是**读不到宿主的会话统计**。所以这一提交先把服务层搬进来，再让等待徽章消费它。
+
+### 一、服务层
+
+| 文件 | 行 | 内容 |
+| --- | --- | --- |
+| `src/contracts/services.ts` | 84 | 宿主 chat 服务契约，**只声明读到的字段**：`HostChatTarget`、`HostChatSnapshot`、`HostTurn`、`HostStep`、`HostChatBlock`、`HostSessionStatsProjection` 等 |
+| `src/engine/host-services.ts` | 84 | 访问器：`currentSessionId` / `findChatTarget` / `hostSnapshot` / `sessionStats`，**每个在服务缺席时答 null**，调用方退回 DOM |
+
+服务名不是猜的：`sessionStats` 出自宿主自己的 `StatsPills.d.ts`——「the FALLBACK for assemblies without the `sessionStats` projection」。
+
+`installChatMotion` 里 `bindHostServices(ctx)`，teardown 里解绑；`conversationSession()` 现在优先读服务，DOM 属性作旧宿主兜底。
+
+### 二、等待徽章（`chat-wait`）
+
+`wait-state.ts` 是纯函数：`overtimeMargin`（2× 会话首字均值，下限 10s）、`waitStart`、`openTurn`。140 行里删掉了 `wordForPass` 那套 1 秒锁字——它服务的是「从推理里读动作短语」，那部分没移植（见下）。
+
+**行为刻意做到最小侵入**：
+
+- 等待在会话余量以内 → **什么都不加**，宿主那行一字不动；
+- 超过余量 → 行尾**追加一个徽章**（`等待偏久 · 30 秒`），超过两倍 → `等待偏慢`；
+- 不隐藏、不替换、不改写宿主任何节点，宿主自己的 `深度求索中，用时 22 秒` 原样留着。
+
+### 三、按你最后一条要求改过的形状
+
+第一版我是**接管**宿主那行（把宿主那份句子 `display: none`，自己画一遍），那会改变宿主当前的运行表现。改成徽章后，宿主运行完全不受影响：这是 `test/dom/wait-line.html` 第一例钉住的——`a wait inside the margin leaves the host row untouched`，断言行文本逐字等于宿主写入的那串。
+
+### 四、砍掉的三块（模块头写了 `shortcut:`）
+
+| 砍掉 | 理由 |
+| --- | --- |
+| `activity-phrase.ts` 7.5KB | 它从推理里抠英文完成时从句（`I am checking the manifest`），正则全 ASCII。中文推理里找不到东西 |
+| `wait-loader.ts` 26KB | 四点阵装饰，且要 `sodium` 那层 part 引擎 |
+| `composer-height.ts` | 它存在的目的是把 composer 高度转给"自己画的那行"做定位；徽章方案里没有要定位的东西，所以连转发一起去掉 |
+
+### 规模与验证
+
+lib/client.js 277363 到 **282454** bytes；特性 9 → 10；typecheck 通过；npm test **40/40**；npm run test:dom **71/71** 连跑两次稳定；零引用导出 **0**；check:host 三版本 39 个标记全部存在。
+
+### 与主机的兼容
+
+服务缺席时全部访问器答 null：`sessionStats` 没了 → 余量退回 10 秒下限；`uiSession`/`uiConversation` 没了 → `started` 取 `null`，`elapsedOf` 退回行上的 `data-since`。**没有按版本分支**，三个版本走同一条路径。
+
 ## 0.4.30 — 2026-12-06
 
 ### 过程组头部那句计数：照上游 process-summary 自己画，每个数字原地滚动

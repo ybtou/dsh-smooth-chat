@@ -2,6 +2,92 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.9 — 2026-12-06 (branch `ci`)
+
+### 两件事：把已复现的停顿修复取回来；接管渲染的可行性查清了
+
+### 一、bornAt 修复已回到分支上
+
+回退到 `20c5db4` 时，`0.5.8` 那条修复一并被撤掉了——**「文字消失一秒多再整块跳」的 bug 又在了**。这次把它单独取回来（`f447daa` 诊断读数 + `ad1fee4` 修复），不带任何被回退的引擎代码。
+
+现在 `ci` 的历史：
+
+```
+f447daa  记录批与批之间的间隔（诊断读数）
+ad1fee4  长帧间隔不再把已经淡好的字推回 0% 不透明
+20c5db4  sodium  ← 用户指定的回退点
+```
+
+这两个提交不属于引擎迁移：一个是 `stats.maxGapMs` / `gapsOver50` 的读数，一个是已用夹具复现过的修复（`born 107.7 then 391.0, moved 283.3ms`）。
+
+### 二、`stuck.ts` 的样式读取改成按元素记忆
+
+`startSlide` 每次真滑行时调 `stuckThinkHeaders`，它对每个展开的思考行做一次 `getComputedStyle(header).position !== 'sticky'`。
+
+`position` 由样式表定，**不随内容增长而变**，但这次读取发生在宿主刚写完、样式已失效的时刻——正是浏览器缓存帮不上忙的那一瞬。改成 `WeakMap` 按元素记住：
+
+```ts
+const stickyHeaders = new WeakMap<HTMLElement, boolean>()
+```
+
+宿主替换元素时是新对象，缓存自然不命中；原地改样式的写法本仓库的 sticky 规则没有，注释里写清了这条假设。
+
+### 三、接管渲染：查清了，但**它解决不了表格整块挂载**
+
+把三件事实查实了（都从装好的 0.2.3-alpha.4 包里读的，不是推测）：
+
+**1. 到达的是原始 markdown，不是排好的节点**
+
+```ts
+// dsh-client-ui-conversation 的 records.d.ts
+export type AssistantBlock =
+  | { kind: 'text'; text: string }        // ← 原始 markdown
+  | { kind: 'reasoning'; text: string }
+  | { kind: 'tool-call'; callId: string; name: string; argsRaw: string }
+```
+
+**2. 宿主已经有增量解析器**，而且注释直接点名了表格：
+
+> CommonMark block parsing is line-based and appended text can only reshape the parse frontier — **the last top-level block (a paragraph becoming a setext heading or a table**…)
+
+`IncrementalMarkdownParser` 冻结除尾部两块外的所有块。
+
+**3. `MarkdownText` 是导出的**（`dsh-client-ui-primitives/client` 的 `index.d.ts:113`），接受 `text: string` + `streaming`。
+
+所以接管的**技术成本比预想低得多**：不需要重写 45KB 组件，也不需要自己写 markdown 渲染器——接管 `conversation.chat.node` 拿 `blocks`，用宿主的 `MarkdownText` 渲染即可。
+
+**但接管解决不了「一次性挂载整张表」**，因为：
+
+- 表格必须**表头 + 分隔行**都到齐才成为表格（CommonMark 语义），在那之前它是**段落**；
+- 转换那一帧 React 卸载段落、挂载表格，这是类型替换，**必然整块**；
+- 多行数据是否同帧到达，取决于**模型输出的分块粒度**，不取决于解析器。
+
+要真正做到逐行出现，只有一条路：**自己实现表格渲染**，绕开 markdown 解析器（自己切行、自己挂 `<tr>`）。代价是处理对齐、内联 markdown、代码、转义等全部表格语法。
+
+### 四、`width: max-content` 这条假设被实测否掉了
+
+宿主表格规则是 `width: max-content`（要测量每个单元格才能定列宽），我怀疑它是每行重排的主因，写夹具量了三种布局：
+
+```
+plain 0.30ms   contain 0.24ms   fixed 0.80ms   （40 行 × 5 列）
+```
+
+**0.3ms 这个量级说明 headless 里测不出差异**，`fixed` 反而更慢是噪声。这条测法不可信，夹具已删，**不下结论**。
+
+### 规模与验证
+
+lib/client.js 304610 → **304861** bytes；typecheck 通过；npm test **40/40**；npm run test:dom **83/83**；零引用导出 0；check:host 三版本 44 标记有据。
+
+### 下一步的三个选项（需要用户定）
+
+| 选项 | 代价 | 收益 |
+| --- | --- | --- |
+| **A. 什么都不做** | 0 | bornAt 修复已回来，可能已够 |
+| **B. 包装式接管**：`entry.component` 包一层，只改 text | 小（约 50 行），保留宿主全部渲染 | 能做「表格提前成型」之类的内容变换，但**改不了挂载粒度** |
+| **C. 完全接管 + 自己渲染表格** | 大（表格语法全套） | 唯一能真正逐行出现 |
+
+我倾向 **A**，其次 **B**。**C** 的收益与代价不匹配——而且它要放弃现在这套共存。
+
 ## 0.5.8 — 2026-12-06 (branch `ci`)
 
 ### 找到「输出时的停顿」：长帧间隔把已经淡好的字推回 0% 不透明

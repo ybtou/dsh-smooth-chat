@@ -176,13 +176,23 @@ export function createChatRevealEngine() {
   ;(globalThis as { __dshSmoothChatReveal?: typeof tally }).__dshSmoothChatReveal = tally
   /** When the previous batch arrived, for the gap the stats keep. */
   let lastBatchAt = 0
+  /** Silence past this is a new answer, not a pause inside one. */
+  const NEW_ANSWER_GAP_MS = 5000
   const onRecords = (records: MutationRecord[]) => {
     tally.batches += 1
     const arrivedAt = performance.now()
     if (lastBatchAt !== 0) {
       const gap = arrivedAt - lastBatchAt
-      if (gap > state.stats.maxGapMs) state.stats.maxGapMs = gap
-      if (gap > 50) state.stats.gapsOver50 += 1
+      if (gap > NEW_ANSWER_GAP_MS) {
+        // Silence that long is not a pause inside an answer, it is the answer
+        // after it: the reading restarts, or the number would describe the whole
+        // page's lifetime and a reader would chase a gap from ten minutes ago.
+        state.stats.maxGapMs = 0
+        state.stats.gapsOver50 = 0
+      } else {
+        if (gap > state.stats.maxGapMs) state.stats.maxGapMs = gap
+        if (gap > 50) state.stats.gapsOver50 += 1
+      }
     }
     lastBatchAt = arrivedAt
     // The host's own heavy work rather than a stream of characters: a code

@@ -2,6 +2,68 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.17-ci — 2026-12-07 (branch `ci`)
+
+### 按约束审查这一轮的 13 个提交：修掉四处
+
+按 `ponytail-review` 的判据（正确 / 安全 / 承压 / 有测试 / 快 / 省）审 `965c3a1`…`27bcbf9`。
+
+### 必修 1：最后一行退场时，幽灵压在还在的行上
+
+`exitSub` 有两种落点，我却用了同一个位移：
+
+```ts
+const top = after !== null ? anchorRect.top : anchorRect.bottom
+… { transform: 'translateY(-100%)' } …   // ← 两种情况都用它
+```
+
+「上方」那种是对的：幽灵底边 = 下一行顶边。但「最后一行」那种要的是**顶边** = 上一行底边，`-100%` 会把它上移一整个自身高度，**正好盖住还在的那一行**——读者看到的是内容重复。
+
+反向验证：
+
+```
+✖ a ghost for the last row sits below the row still standing
+  ghost top 104, last row bottom 130        ← 压住 26px，正好一行
+```
+
+修：两种落点用不同位移（`translateY(-100%)` / `translateY(0)`）。
+
+### 必修 2：后台标签页里幽灵会堆积
+
+幽灵靠 `animation.finished` 与 `setTimeout` 退场，而**隐藏的标签页两者都不推进**（定时器节流到 1 秒，长时间后到 1 分钟）。后台跑一段带工具调用的回答，每个退场行都留一个 `position: fixed` 克隆在 DOM 里。
+
+修：`liveGhosts` 集合，上限 **8**，超出丢最旧的；`visibilitychange` 到 hidden 时全部清掉，teardown 也清。
+
+反向验证：去掉上限后 `12 ghost(s) after twelve rows left in one batch`。
+
+### 应修 3：`maxGapMs` 从不重置
+
+`stats.maxGapMs` 是这一轮新加的诊断读数，但它累计**整个页面生命周期**。会话切换会留下一个巨大的间隔，之后每次读到的都是那个陈旧值——而它是给人判断「这次停顿从哪来」用的。
+
+修：间隔超过 **5 秒**视为新回答，读数清零。
+
+### 应修 4：文本节点兄弟让幽灵站错位置
+
+`placeOf` 可能返回一个文本节点（JSX 在元素之间写空格时），而我用 `before instanceof Element` 判断，为假就退回 `parent.lastElementChild`——幽灵会跑到列表末尾而不是原位。
+
+修：向后走兄弟节点，找到第一个元素。
+
+### 审查里判为「不是问题」的
+
+| 疑点 | 结论 |
+| --- | --- |
+| `sodium` 就地改宿主样式表、且没有开关 | 代码里有 `shortcut:` 行写明限制与升级条件；按 skill 判据，标了限制的取舍是**决定**不是缺陷 |
+| `chat-table` 的 `followEnd` 读 `scrollHeight` | 在 ResizeObserver 回调里读——那是布局之后，不触发新的重排 |
+| `c6e107e` 没有夹具 | 提交信息标了「待真机验证」，符合 §5 的留档条款 |
+
+### 一条 §5 违例，未修
+
+`cfe5724` 一个提交做了两件事（取回 bornAt 修复 + `stuck.ts` 的样式缓存），违反「一次改动一个提交」。历史已推不回去，记录在此。
+
+### 规模与验证
+
+lib/client.js 311657 → **312990** bytes；typecheck 通过；npm test **40/40**；npm run test:dom **97/97**（新增 2 条）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.16-ci — 2026-12-07 (branch `ci`)
 
 ### 三版兼容性核对：44 个标记 + 最近三个特性的行为级依据

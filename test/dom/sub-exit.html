@@ -124,6 +124,46 @@ const run = async () => {
     detail: `${ghosts().length - beforeOff} ghost(s) for a row above the viewport`,
   })
 
+  // 4. The row that left was the last one: the ghost belongs BELOW the row still
+  //    standing, not over it. Shifting it up by its own height would draw it on
+  //    top of that row — the duplicate a reader sees as flicker.
+  for (const ghost of ghosts()) ghost.remove()
+  // Back to the top: the previous case scrolled to the page's end, and the
+  // off-screen guard would rightly turn every ghost away from here.
+  window.scrollTo(0, 0)
+  await frame()
+  const tail = buildList(true, 5)
+  await frame()
+  await sleep(80)
+  const tailRows = [...tail.children].filter(row => !row.hasAttribute("data-current-subcall"))
+  const lastRow = tailRows[tailRows.length - 1]
+  lastRow.remove()
+  await frame()
+  const below = ghosts()[0]
+  const remaining = [...tail.children].filter(row => !row.hasAttribute("data-current-subcall")).pop()
+  const ghostTop = below === undefined ? NaN : below.getBoundingClientRect().top
+  const remainingBottom = remaining === undefined ? NaN : remaining.getBoundingClientRect().bottom
+  cases.push({
+    name: "a ghost for the last row sits below the row still standing",
+    ok: below !== undefined && ghostTop >= remainingBottom - 1,
+    detail: below === undefined ? "no ghost" : `ghost top ${ghostTop.toFixed(0)}, last row bottom ${remainingBottom.toFixed(0)}`,
+  })
+
+  // 5. A hidden tab retires neither animations nor timers, so the page bounds the
+  //    ghosts it holds instead of waiting for them.
+  for (const ghost of ghosts()) ghost.remove()
+  const many = buildList(true, 20)
+  await frame()
+  await sleep(80)
+  const batch = [...many.children].filter(row => !row.hasAttribute("data-current-subcall")).slice(0, 12)
+  for (const row of batch) row.remove()
+  await frame()
+  cases.push({
+    name: "the page holds a bounded number of ghosts",
+    ok: ghosts().length <= 8,
+    detail: `${ghosts().length} ghost(s) after twelve rows left in one batch`,
+  })
+
   stop()
   const failed = cases.filter(item => !item.ok)
   window.__result = { total: cases.length, failed: failed.length, cases }

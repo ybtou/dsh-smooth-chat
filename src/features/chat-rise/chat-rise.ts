@@ -63,6 +63,8 @@ const EXIT_ROWS_LIMIT = 4
 const SUBTOOL_EXIT_LIMIT = 24
 /** How far a leaving sub-row rises on its way out, in pixels. */
 const EXIT_RISE_PX = 12
+/** The most ghosts the page may hold at once: a hidden tab does not retire them. */
+const GHOST_LIMIT = 8
 
 /** The group root's own key, written by ChatGroupSeat in every version this serves. */
 const GROUP_KEY_ATTRIBUTE = 'data-chat-group-key'
@@ -113,6 +115,16 @@ export function install(): () => void {
      * host that never shows the box never pays for the path.
      */
     let subExitArmed = false
+    /**
+     * Ghosts still on the page, oldest first.
+     *
+     * Their removal rides an animation's `finished` and a timer, and a hidden tab
+     * advances neither: timers there are throttled to a second, then to a minute,
+     * so a background stream would leave one clone per departing row. The set is
+     * what bounds that — past the limit the oldest goes, and hiding the page drops
+     * them all.
+     */
+    const liveGhosts = new Set<HTMLElement>()
     /**
      * The host key a turn's process group is remembered under. The group root
      * carries it in every version this plugin serves (`data-chat-group-key`,
@@ -235,9 +247,14 @@ export function install(): () => void {
       if (!parent.isConnected) { skip('exitSub: the place it stood in is gone'); return false }
       // A box rolling shut is closing over this row; a ghost would outlive it.
       if (parent.closest(`[${CHAT_ROLLING_ATTR}]`) !== null) { skip('exitSub: inside a box rolling shut'); return false }
-      // The sibling that took the row's place, or — when it left last — the one
-      // before it, in which case the ghost stands below that one instead.
-      const after = before instanceof Element && before.isConnected ? before : null
+      // The sibling that took the row's place. A text node left as the marker (JSX
+      // writes one for a space between elements) is stepped over to the element
+      // beside it, or the ghost would stand at the list's end instead of here.
+      let marker: Element | null = before instanceof Element ? before : null
+      for (let node = marker === null ? before : null; node !== null; node = node.nextSibling) {
+        if (node instanceof Element) { marker = node; break }
+      }
+      const after = marker !== null && marker.isConnected ? marker : null
       const anchor = after ?? parent.lastElementChild
       if (anchor === null || !anchor.isConnected) { skip('exitSub: no sibling to stand on'); return false }
       const boxRect = parent.getBoundingClientRect()
@@ -247,7 +264,13 @@ export function install(): () => void {
       // view (scrolled past, or the whole block replaced) has nowhere to fade from:
       // placed by numbers taken from an off-screen anchor it lands at the top of the
       // window and slides further up, which is the flicker this guard stops.
-      const top = after !== null ? anchorRect.top : anchorRect.bottom
+      // Two placements, and they need different transforms. Above the row that
+      // took its place: the ghost's bottom edge is that row's top, which is what
+      // `translateY(-100%)` does. Below the last row it followed: the ghost's top
+      // edge is that row's bottom, so it must NOT be shifted up — shifting it
+      // would draw the ghost over the row still standing there.
+      const above = after !== null
+      const top = above ? anchorRect.top : anchorRect.bottom
       if (top < 0 || top > window.innerHeight) { skip('exitSub: the row left off screen'); return false }
       const ghost = node.cloneNode(true) as HTMLElement
       ghost.setAttribute(EXIT_ATTR, '')
@@ -264,19 +287,29 @@ export function install(): () => void {
         'margin:0',
         'pointer-events:none',
       ].join(';')
+      if (liveGhosts.size >= GHOST_LIMIT) {
+        const oldest = liveGhosts.values().next().value
+        if (oldest !== undefined) {
+          liveGhosts.delete(oldest)
+          oldest.remove()
+        }
+      }
       document.body.append(ghost)
+      liveGhosts.add(ghost)
+      const start = above ? 'translateY(-100%)' : 'translateY(0px)'
+      const end = above ? `translateY(calc(-100% - ${EXIT_RISE_PX}px))` : `translateY(-${EXIT_RISE_PX}px)`
       const leaving = ghost.animate(
-        [
-          { transform: 'translateY(-100%)', opacity: 1 },
-          { transform: `translateY(calc(-100% - ${EXIT_RISE_PX}px))`, opacity: 0 },
-        ],
+        [{ transform: start, opacity: 1 }, { transform: end, opacity: 0 }],
         { duration: FADE_DURATION_MS, easing: 'linear', fill: 'forwards' },
       )
       // Both ends take the ghost out: a cancelled animation would otherwise leave
       // it pinned on the page forever. The timer is the backstop for a document
       // that is not painting — a hidden tab holds the animation's clock, and the
       // ghost must not outlive the wait. Removing twice is harmless.
-      const done = () => { ghost.remove() }
+      const done = () => {
+        liveGhosts.delete(ghost)
+        ghost.remove()
+      }
       void leaving.finished.then(done, done)
       window.setTimeout(done, FADE_DURATION_MS + 200)
       return true
@@ -423,10 +456,25 @@ export function install(): () => void {
       }
     }
 
-    return subscribeMutations(
+    // A hidden page advances neither an animation's clock nor its timers, so the
+    // ghosts it was holding would sit there until it is shown again. Dropping them
+    // on the way out costs nothing: they are the rows the host already removed.
+    const onHidden = () => {
+      if (document.visibilityState !== 'hidden') return
+      for (const ghost of liveGhosts) ghost.remove()
+      liveGhosts.clear()
+    }
+    document.addEventListener('visibilitychange', onHidden)
+    const stopMutations = subscribeMutations(
       document.body,
       { childList: true, subtree: true, beforePaint: true },
       onRecords,
     )
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden)
+      for (const ghost of liveGhosts) ghost.remove()
+      liveGhosts.clear()
+      stopMutations()
+    }
   })
 }

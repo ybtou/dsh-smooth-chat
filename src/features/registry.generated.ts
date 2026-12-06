@@ -16,6 +16,7 @@ import { install as installChatAnchor } from './chat-anchor/chat-anchor'
 import chatFoldManifest from './chat-fold/chat-fold.manifest'
 import { install as installChatFold } from './chat-fold/chat-fold'
 import chatFoldSheet0 from './chat-fold/fold-motion.css'
+import chatFoldSheet1 from './chat-fold/fold.css'
 import chatFollowManifest from './chat-follow/chat-follow.manifest'
 import { install as installChatFollow } from './chat-follow/chat-follow'
 import chatFollowSheet0 from './chat-follow/chat-follow.css'
@@ -52,7 +53,7 @@ export interface FeatureSource {
 export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: caretManifest, sheets: { 'caret.css': caretSheet0 } },
   { manifest: chatAnchorManifest, sheets: {} },
-  { manifest: chatFoldManifest, sheets: { 'fold-motion.css': chatFoldSheet0 } },
+  { manifest: chatFoldManifest, sheets: { 'fold-motion.css': chatFoldSheet0, 'fold.css': chatFoldSheet1 } },
   { manifest: chatFollowManifest, sheets: { 'chat-follow.css': chatFollowSheet0 } },
   { manifest: chatRevealManifest, sheets: {} },
   { manifest: chatRiseManifest, sheets: {} },

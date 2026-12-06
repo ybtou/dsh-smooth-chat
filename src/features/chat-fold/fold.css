@@ -1,0 +1,83 @@
+/* ---------- a process group's summary sentence ---------- */
+/* The host writes that sentence as plain text, so every change is a jump. This
+   draws it instead: the host's own copy is hidden and a summary span takes its
+   place, with each count in a box that rolls from the figure it showed. */
+
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-step-process][data-dsh-claude-summary] button[data-process-activity] > [data-dsh-claude-summary-replaced] {
+  display: none;
+}
+
+/* The visible copy is decorative; the containing button owns the click and the
+   accessible name. Scroll anchoring should hit that button, not its digits. */
+body[data-dsh-smooth-chat] .dsh-claude-process-summary {
+  pointer-events: none;
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Measure the sentence out of flow so it does not consume the room being tested. */
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-fit {
+  position: absolute;
+  width: max-content;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-part {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+}
+
+/* The figure's words keep their spaces: the separator in front of a later
+   figure would collapse at the start of its own box. */
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-words {
+  white-space: pre;
+}
+
+/* A count rolls in place: the sizer holds the width, the old digit leaves
+   upward as the new one rises. */
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-roll {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-sizer {
+  visibility: hidden;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-digit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-digit[data-dsh-claude-roll="exit"] {
+  animation: dsh-claude-summary-roll-out var(--dsh-claude-duration-roll) var(--dsh-claude-ease-roll) forwards;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-process-summary-digit[data-dsh-claude-roll="enter"] {
+  animation: dsh-claude-summary-roll-in var(--dsh-claude-duration-roll) var(--dsh-claude-ease-roll) forwards;
+}
+
+@keyframes dsh-claude-summary-roll-out {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(-100%); opacity: 0; }
+}
+
+@keyframes dsh-claude-summary-roll-in {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}

@@ -169,3 +169,9 @@ export const SIDEBAR_SLOT_SELECTOR = '[data-slot="sidebar"]'
 export const DARK_THEME_ATTRIBUTE = 'data-ds-dark-theme'
 /** Every untagged stylesheet in `<head>`: the host's claim sweep would otherwise take a sibling's. */
 export const UNTAGGED_SHEET_SELECTOR = 'style:not([data-plugin])'
+
+/** The flow kind a tool call row carries; a process group counts these as calls. */
+export const TOOL_CALL_KIND = 'tool-call'
+
+/** The header copies a summary stands in for: every direct child not hidden from assistive tech. */
+export const PROCESS_HEADER_LABEL_SELECTOR = ':scope > :not([aria-hidden="true"])'

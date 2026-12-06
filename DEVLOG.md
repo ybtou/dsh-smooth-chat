@@ -2,6 +2,57 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.4.30 — 2026-12-06
+
+### 过程组头部那句计数：照上游 process-summary 自己画，每个数字原地滚动
+
+全套移植第一块。上游 chat-fold 的 process-summary.ts（27.6KB）我做出来了，这是它解决的问题：宿主把「调用 3 次工具」那句话当纯文本写，所以每一次变化都是一次跳——数字变了、图元出现了、头部装不下时措辞缩短。
+
+### 做法
+
+这句计数改为由本插件画，画在宿主那个 button 里：
+
+- 宿主自己那份文字打上 `data-dsh-claude-summary-replaced`，样式表把它 `display: none`；
+- 旁边插入 `span.dsh-claude-process-summary`（`aria-hidden`，`pointer-events: none`），可点与可读名仍归 button；
+- 每个数字是一个滚动框：隐藏的 sizer 撑住宽度，离开的数字 `translateY(-100%)` 淡出、进入的从 `100%` 升起，160ms、`ease-roll`；
+- 措辞按宽度二选一：隐藏的 fit 元素量整句自然宽度，装得下用整句（`执行 2 次思考，调用 3 次工具`），装不下退回紧凑图元（`思考×2 · 工具×3`）；
+- 无障碍名永远是整句，即使可见措辞是紧凑的。
+
+### 依赖补齐
+
+| 名字 | 处置 |
+| --- | --- |
+| `PROCESS_HEADER_LABEL_SELECTOR` / `TOOL_CALL_KIND` | 加进 `src/contracts/dom.ts`（上游在独立包 packages/contracts 里） |
+| `buildElement` / `rendered` | 加进 `src/engine/dom.ts`，各三行 |
+| `--dsh-claude-duration-roll` | 补回令牌，160ms |
+| `fold.css` | 新建，装 process-summary 的全部样式与两条 roll keyframes；manifest 的样式表加这一份（rank 205） |
+
+### 夹具：`test/dom/summary.html`（4 例）
+
+按 alpha.4 的嵌套建组（6 行内容：2 思考 / 1 输出 / 3 工具），验证：
+
+1. 宿主句被替换、summary 就位、组根带上标记；
+2. 无障碍名是完整整句（`2 次思考`、`1 段文字`、`3 次工具` 都在）；
+3. 加一行工具调用后，`3` 离开、`4` 进入；
+4. 组被移除后 summary 与标记一起消失。
+
+第 4 例第一版是红的（`summary true, label true`）：`queue` 只对页面上仍在的组排队，组被 `replaceChildren()` 摘掉后没有任何一趟 pass 会去 `release`。补了 `dropDetached()`，并让 bus 回调在没有任何组时也跑它。
+
+### 规模与验证
+
+lib/client.js 259548 到 **277363** bytes；typecheck 通过；npm test 37/37；npm run test:dom **67/67** 连跑两次稳定；零引用导出 0；check:host 三版本 39 个标记全部存在。
+
+### 没移植的两处（按约束写明）
+
+- **扫光带**（`sweep-band.ts` + `shared/motion.css` 里的 `.dsh-claude-sweep-band`）：它要一整套宿主扫光的动效令牌与 keyframes，那套我在 0.4.26 清掉了。运行中的 summary 因此没有流动的副本。
+- **文案的多语言**：上游走 `createCopy` + copy.json；本仓库没有 i18n 层，句子与分隔符按其它字符串的惯例内联成中文。
+
+两处都写成了模块头的 `shortcut:` 一行。
+
+### 下一块
+
+按登记的顺序，接着是 `chat-wait`（含 `composer-height.ts`）。
+
 ## 0.4.29 — 2026-12-06
 
 ### 过程组展开时头部那 8px 间距留在原地：照上游 fold.css 把它挪到 body 上

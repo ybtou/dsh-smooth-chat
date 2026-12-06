@@ -22,6 +22,8 @@ export const MOTION = {
   // a fade as short as an entrance's ends before the next arrival and reads as a
   // swap.
   '--dsh-claude-duration-stream-fade': '240ms',
+  // A process summary's count rolling from one figure to the next.
+  '--dsh-claude-duration-roll': '160ms',
   '--dsh-claude-duration-step': '500ms',
   // The curves. `--ease-roll` is the slide's own and the roll's; `--ease-glide`
   // the reasoning stream's travel; `--ease-standard` the caret's blink step.

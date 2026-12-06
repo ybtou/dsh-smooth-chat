@@ -4,3 +4,16 @@ export function closestFrom<E extends Element = HTMLElement>(node: EventTarget |
   return (node as Element).closest<E>(selector)
 }
 
+
+/** Make one element with a class and optional words, which is most of what this plugin builds. */
+export function buildElement(tag: string, className: string, text?: string) {
+  const element = document.createElement(tag)
+  element.className = className
+  if (text !== undefined) element.textContent = text
+  return element
+}
+
+/** Whether the page has laid this element out: a header in a skipped subtree has no box yet. */
+export function rendered(element: Element) {
+  return element.getClientRects().length > 0
+}

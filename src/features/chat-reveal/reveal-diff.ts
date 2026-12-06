@@ -43,7 +43,24 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
    *     has already missed its frame. The owed rebuild happens on the next
    *     ordinary batch, once, instead of on every one of them.
    */
-  return (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>, overloaded = false) => {
+  /**
+   * What one scan cost, for the profiling panel: the two clock reads per batch are
+   * the price of being able to answer "is the scan or the paint the expensive
+   * half" without guessing. The scanner's own body is `scanOnce`.
+   */
+  const scan = (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>, overloaded = false) => {
+    const startedAt = performance.now()
+    try {
+      return scanOnce(only, changes, overloaded)
+    } finally {
+      const spent = performance.now() - startedAt
+      state.stats.scanMs += spent
+      if (spent > state.stats.maxScanMs) state.stats.maxScanMs = spent
+      if (spent > 4) state.stats.over4ms += 1
+    }
+  }
+
+  const scanOnce = (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>, overloaded = false) => {
     const now = performance.now()
     let containers: Element[]
     if (only === null) {
@@ -316,6 +333,8 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // before it, which is what a per-batch clock broke: the later batch
       // started at now, ahead of the earlier batch's still-staggered tail.
       const batchCount = createdRuns.length - batchStart
+    state.stats.chars += batchCount
+    if (batchCount > state.stats.maxBatch) state.stats.maxBatch = batchCount
       const step = revealStagger(batchCount, CHAT_REVEAL_MS)
       // A character may wait at most one fade before its own fade starts: past
       // that the backlog is dropped rather than queued, since text sitting
@@ -349,4 +368,6 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
     runColour.flush()
     paint(performance.now(), false, createdRuns)
   }
+
+  return scan
 }

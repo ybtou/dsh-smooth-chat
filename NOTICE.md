@@ -23,3 +23,10 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - 去掉了 message-fold、process-summary、chat-anchor、turn-nav 等非本插件范围的特性，以及整个 scheduler 层（本插件没有需要调度 pass 的特性）。
 - chat-send 只留了「飞行」这一个入口：上游的「原地生长」（`send-grow.ts`）没有移植，`startMorph` 的 `capped` 与 `chatSendTextWindows` 的 `held` 参数（依赖消息折叠）一并去掉。
 - 元素级标记保留 `data-dsh-claude-*` 拼写（折叠、淡入、跟随通过它们协商），页面印章与样式表标签是本插件自己的 `data-dsh-smooth-chat` / `dsh-smooth-chat`，与主题包同页时两套规则互不干扰。
+
+节奏（pacing）移植自 [timho1047/dsh-stream-focus](https://github.com/timho1047/dsh-stream-focus)（MIT License，Copyright (c) 2026 Tim HO）：
+
+- `packages/dsh-stream-focus/src/client/pacing.ts` 的 `nextRevealLength` → `src/features/chat-tempo/pace.ts` 的 `nextRevealLength`（同一公式：步长与余量成正比、100ms 追平、帧时长 32ms 封顶）
+- `packages/dsh-stream-focus/src/client/paced-body.tsx` 的每帧循环形状（60Hz 上限、3 帧慢于 34ms 后降级、只追加才平滑）→ `src/features/chat-tempo/chat-tempo.ts`
+
+移植时的改动：上游只对思考正文（`conversation.chat.reasoning.body`）做真节奏，助手正文因为「没有 content Factory」改用底边遮罩 + 外滚钉底（其 `normal-smoothing.ts` 注释原话）。本插件已经用 `entry.component` 接管了助手行，所以助手正文也能做真节奏——这是上游缺的那一个把手。

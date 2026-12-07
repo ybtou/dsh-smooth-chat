@@ -1,5 +1,59 @@
 # 开发日志
 
+## 0.5.24-ci — 2026-12-07 (branch `ci`)
+
+### 助手正文改由插件自己的时钟推进：交付的空档被余量盖住
+
+上一版把停顿的两半排掉之后，只剩投递间隔。用户指了 `timho1047/dsh-stream-focus`，读完它的做法，照它移植。
+
+### 上游怎么解决的
+
+两套办法，按能不能拿到渲染入口分：
+
+| | 上游做法 | 依据 |
+| --- | --- | --- |
+| **思考正文** | 真节奏：`nextRevealLength` 每帧给一个前缀 | 它有 `conversation.chat.reasoning.body` 这个单值槽，可以 shadow 后把 `{text: visible}` 交给官方 content factory |
+| **助手正文** | **不节奏**：底边 `mask-image` 淡出 + 外滚钉底 | 它自己的注释原话：「Normal assistant Markdown has no content Factory, so it cannot be paced without duplicating Chat's renderer」 |
+
+所以上游**没有**解决助手正文的停顿，只把它边缘柔化了。
+
+### 但它缺的那个把手，本插件有
+
+`chat-table-tail` 已经用 `entry.component` 接管了 `conversation.chat.node` 的 `assistant-step`——正是上游说自己拿不到的那个入口。于是助手正文也能做真节奏，不用复制宿主的渲染器。
+
+### 移植了什么
+
+```
+src/features/chat-tempo/pace.ts        新增  步长公式（照上游 nextRevealLength）
+src/features/chat-tempo/chat-tempo.ts  新增  每帧循环 + 只对追加生效 + 降级
+src/features/chat-tempo/chat-tempo.manifest.ts  新增  order 262（排在 chat-table-tail 之后，包在它外面）
+test/pace.test.ts                      新增  10 条
+```
+
+公式原样：`step = ceil(余量 × min(帧长, 32) / 100)`。三个性质都是上游设计好的，我一条没改：
+
+- **与余量成正比** → 延迟恒在 100ms 附近，不会累积。定速封顶会永久落后。
+- **帧长 32ms 封顶** → 卡住的帧不会把余量整块倒出来。这正是「整块跳」的成因。
+- **3 帧慢于 34ms 就降级** → 主线程忙时立刻交还全文，不跟页面抢。这一条是 12-06 那次移植发卡的直接教训。
+
+另外照抄的守卫：60Hz 上限（120Hz 屏一帧只走一步）、只对追加生效（改写/结算/减动效/首见一律全文）、切点不落在代理对中间（半对字符是一帧的替换字形，恰好闪在这个特性要安抚的地方）。
+
+### 顺序上的一个细节
+
+`chat-tempo` 排在 `chat-table-tail` 之后安装，所以它包在补表头那层**外面**：先按节奏截断，再给截出来的那段补分隔行。反过来会让补上的分隔行也被截掉。
+
+### 规模与验证
+
+13 个特性（原 12）；`lib/client.js` 336565 → **341623** bytes（+5058）；typecheck 通过；`npm test` **74/74**（原 64，+10）；`npm run test:dom` **114/114**；零引用导出 0；`check:host` 三版本 44 标记有据。
+
+### 量到的（写用例时撞出来的两个真数）
+
+- 400 字符的余量：**一帧走 67**，六帧铺开 60% 以上，**27 帧走完**（约 450ms）。上游注释说的「roughly six frames」指的是大部分，不是走完。
+- 余量尾巴是每帧 1 字符（`Math.max(1, …)` 的地板），所以大余量的收尾比中段慢——这是上游公式本来的形状，我没改。
+
+### 没验证到的
+
+真机上没看过。节奏会不会和 `chat-reveal` 的逐字淡入叠成双重动效、`chat-follow` 的滑行在余量持续释放时是否还跟得住，都要眼睛判断。
 ## 0.5.23-ci — 2026-12-07 (branch `ci`)
 
 ### 「停顿」的两半分开：谁造成的，量出来

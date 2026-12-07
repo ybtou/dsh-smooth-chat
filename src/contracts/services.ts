@@ -89,3 +89,23 @@ export interface HostUiSessionService {
 export interface HostUiConversationService {
   binding(sessionId: string): { target(name: string): HostChatTarget | null }
 }
+
+/** One entry the client slot registry holds: the component its owner dispatches. */
+export interface HostSlotEntry {
+  /** The component the slot dispatches; a plugin that replaces it takes that row. */
+  component: unknown
+  /** How the entry registered; `key` is the cell a keyed slot dispatches. */
+  options?: { key?: string, priority?: number } | undefined
+}
+
+/**
+ * The client slot registry: the components the chat flow dispatches its rows to.
+ *
+ * A keyed slot dispatches by `key`, so a plugin reads the occupant of one cell and
+ * writes its own component over it; the host renders whatever stands there now.
+ */
+export interface HostSlotsService {
+  entries(name: string): readonly HostSlotEntry[]
+  /** Told when a slot's entries changed; absent on a host that publishes no such signal. */
+  subscribe?(name: string, notify: () => void): () => void
+}

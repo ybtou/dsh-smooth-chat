@@ -8,7 +8,7 @@
  * says. That is what keeps one build serving 0.2.2-rc.5 through 0.2.3.
  */
 
-import type { HostChatSnapshot, HostChatTarget, HostServiceLookup, HostSessionStatsProjection, HostSessionsService, HostUiConversationService, HostUiSessionService } from '@dsh-smooth-chat/contracts/services'
+import type { HostChatSnapshot, HostChatTarget, HostServiceLookup, HostSessionStatsProjection, HostSlotsService, HostSessionsService, HostUiConversationService, HostUiSessionService } from '@dsh-smooth-chat/contracts/services'
 
 /** The plugin context bound at install: the only way to a host service. */
 let lookup: HostServiceLookup | null = null
@@ -79,4 +79,14 @@ function hostSessions(from: HostServiceLookup | null | undefined): HostSessionsS
 function hostUiSession(from: HostServiceLookup | null | undefined): HostUiSessionService | null {
   const uiSession = from?.get('uiSession') as HostUiSessionService | undefined
   return uiSession ?? null
+}
+
+/**
+ * The client slot registry: what the chat flow dispatches its rows through.
+ *
+ * @returns the registry, or null on a host that carries none.
+ */
+export function hostSlots(): HostSlotsService | null {
+  const slots = lookup?.get('slots') as HostSlotsService | undefined
+  return slots ?? null
 }

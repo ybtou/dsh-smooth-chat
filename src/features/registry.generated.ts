@@ -31,6 +31,8 @@ import chatSendSheet0 from './chat-send/send-flight.css'
 import chatTableManifest from './chat-table/chat-table.manifest'
 import { install as installChatTable } from './chat-table/chat-table'
 import chatTableSheet0 from './chat-table/chat-table.css'
+import chatTableTailManifest from './chat-table-tail/chat-table-tail.manifest'
+import { install as installChatTableTail } from './chat-table-tail/chat-table-tail'
 import chatWaitManifest from './chat-wait/chat-wait.manifest'
 import { install as installChatWait } from './chat-wait/chat-wait'
 import chatWaitSheet0 from './chat-wait/chat-wait.css'
@@ -50,6 +52,7 @@ export const FEATURES: readonly Feature[] = [
   { ...chatRiseManifest, install: installChatRise },
   { ...chatSendManifest, install: installChatSend },
   { ...chatTableManifest, install: installChatTable },
+  { ...chatTableTailManifest, install: installChatTableTail },
   { ...chatWaitManifest, install: installChatWait },
   { ...rowSkipManifest, install: installRowSkip },
   { ...sodiumManifest, install: installSodium },
@@ -71,6 +74,7 @@ export const FEATURE_SOURCES: readonly FeatureSource[] = [
   { manifest: chatRiseManifest, sheets: {} },
   { manifest: chatSendManifest, sheets: { 'send-flight.css': chatSendSheet0 } },
   { manifest: chatTableManifest, sheets: { 'chat-table.css': chatTableSheet0 } },
+  { manifest: chatTableTailManifest, sheets: {} },
   { manifest: chatWaitManifest, sheets: { 'chat-wait.css': chatWaitSheet0 } },
   { manifest: rowSkipManifest, sheets: { 'row-skip.css': rowSkipSheet0 } },
   { manifest: sodiumManifest, sheets: {} },

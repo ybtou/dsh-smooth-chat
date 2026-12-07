@@ -1,5 +1,69 @@
 # 开发日志
 
+## 0.5.22-ci — 2026-12-07 (branch `ci`)
+
+### 表头行不再以字面停留：补上它等的分隔行
+
+用户报告的「偶发 markdown 被直接输出」，查到的成因**不在任何插件里**，在宿主的增量渲染：
+
+- `AssistantMarkdown` 的 `case 'text'` 只渲染 `MarkdownText`，没有纯文本回退。
+- `MarkdownText` 流式时走 `StreamingRenderer`：已冻结的块复用缓存，**尾部每批按原文重解析**。
+- 尾部里未闭合的语法就按字面渲染。表格要跨三批才成立（表头 → 分隔行 → 数据行），所以只有表头的那一批是段落，不是表格。
+
+字面态只在下一次文本变化时被纠正——**输出停顿多久，半张表就以字面停留多久**。这是同一个根因的两个面，与 12-06 起排查的「表格输出时的停顿」同源。
+
+### 改了什么
+
+```
+src/features/chat-table-tail/table-tail.ts          新增  补表头的分隔行（纯函数）
+src/features/chat-table-tail/slot-patch.ts          新增  换掉一个 keyed 元格的组件并还原
+src/features/chat-table-tail/chat-table-tail.ts     新增  install：React 工厂 + 包装
+src/features/chat-table-tail/chat-table-tail.manifest.ts  新增  order 261，无样式表
+src/contracts/services.ts                           追加  HostSlotEntry / HostSlotsService
+src/engine/host-services.ts                         追加  hostSlots()
+test/table-tail.test.ts                             新增  8 条
+test/slot-patch.test.ts                             新增  8 条
+```
+
+只对「最后一块是表头行、其下没有第三行」生效，且**只在 `status === 'running'` 时补**。表头单独一行时补在末尾（下一批仍是追加，宿主的前缀假设不破）；模型正在写分隔行时（`|`、`|---` 这类）改写那一行，而不是再补一行——只追加会让读者看到「表格 → 段落 → 表格」，因为带着半截分隔行的那一批按 GFM 又是段落（已实测）。列数不匹配时 GFM 退回段落，正是读者本来看到的样子——失败关闭。
+
+**没有接管渲染。** 行本身仍是宿主的 `AssistantNodeView`：只把同样的 props 连补好的文本一起交回去，所以过程折叠、图片组、文件引用、停止态全部照旧，关掉开关还原成**原来那个组件引用**。
+
+### 量过但没改：`vercel/streamdown` 不采纳
+
+真装真打包（esbuild 压缩，react 外部化）：
+
+| 包 | 版本 | 许可 | 打包后 |
+| --- | --- | --- | --- |
+| `streamdown` | 2.8.1 | Apache-2.0 | **574647 bytes**（121 个传递依赖） |
+| `remend` | 1.5.1 | — | 24730 bytes |
+| `streamdown/styles.css` | — | — | 1074 bytes，**只有动画，零排版** |
+
+三条否掉它的理由：
+
+1. **体积**：现产物 333177 bytes，接进来是 **×2.7**。
+2. **无样式**：2.x 只输出语义 HTML + `data-*`，类名里连工具类都没有（全包只有一个 `sr-only`）。接管就得自己补一整套 prose CSS，现在白嫖宿主 `.markdown` 的那部分全成负债。
+3. **它也不修表格**。`remend` 实测七个用例：`**粗体` → 补闭合、`` `code `` → 补闭合、未闭合链接 → 改写成 `[链接](streamdown:incomplete-link)`（**篡改 URL**）、**只有表头的表格 → 原样返回**、**未闭合围栏 → 原样返回**。行内管，块级不管。
+
+代价对照：接管 = +561KB + 121 依赖 + 自写 prose CSS + 现有 DOM 判据（`GATE` 表、`data-streaming`、`div:has(> table)`）全部失效；本方案 = +3148 bytes，一条选择器都没动。
+
+### 规模与验证
+
+源文件 12 个特性（原 11）；`lib/client.js` 333177 → **336565** bytes（+3388）；typecheck 通过；`npm test` **64/64**（原 47，+17）；`npm run test:dom` **109/109**；零引用导出 **0**；`check:host` 三版本 44 标记有据。
+
+### 解析层实测（remark-gfm 4 / remark-parse 11，与宿主 `parseGfm` 同一套 GFM 规则）
+
+```
+loneHeader            | a | b |                    paragraph   ← 字面态，确认
+withDelimiter         | a | b |⏎|---|             table       ← 补完即成立
+cnHeaderOnly          | 项 | 值 |                 paragraph
+cnWithDelimiter       | 项 | 值 |⏎|---|          table
+wrongColumnCount      | a | b |⏎|---|             paragraph   ← 失败关闭，确认
+partialDelimiter      | a | b |⏎|---             table（本次改写后）
+tableThenLoneRow      [table, paragraph]          ← 第二张表又回到字面态
+```
+
+宿主的 `parseGfm` 是 `fromMarkdown` + `gfm({singleTilde:false})` + CJK 扩展；表格规则来自 GFM 扩展本身，所以这一层能如实回答「补完是不是表格」。**没有在真宿主里跑过**——那要等一条真的流式回答。
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
 ## 0.5.21-ci — 2026-12-07 (branch `ci`)

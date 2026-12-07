@@ -167,12 +167,13 @@ const flowExitCount = () => window.__dshSmoothChatRise?.exited ?? 0
   row.append(folded)
   document.getElementById('root').replaceChildren(row)
   await settle()
-  // It arrived as one box: it fades as one box, and its inner row does not
-  // fade a second time on top of it.
+  // Opening or closing a call's sub-list is an instant swap: alpha.3 rebuilds
+  // this box on every state move of the running call, so a fade per rebuild is
+  // the flicker rather than an entrance.
   const innerFaded = inner.getAnimations().length > 0
   cases.push({
-    name: 'the folded row arrives as one fading block',
-    ok: folded.isConnected && folded.getAnimations().length > 0 && !innerFaded,
+    name: 'the folded row arrives without a fade',
+    ok: folded.isConnected && folded.getAnimations().length === 0 && !innerFaded,
     detail: `box animations ${folded.getAnimations().length}, inner ${inner.getAnimations().length}`,
   })
   await sleep(420)
@@ -211,16 +212,16 @@ const flowExitCount = () => window.__dshSmoothChatRise?.exited ?? 0
   const opacity = Number(getComputedStyle(fresh).opacity)
   await sleep(420)
   cases.push({
-    name: 'a row that arrives fades in and stays',
+    name: 'a sub-row that arrives stays and is not read as a departure',
     ok: fresh.isConnected && !fresh.hasAttribute('data-dsh-claude-exit') && opacity <= 1,
     detail: `connected ${fresh.isConnected}, exit mark ${fresh.hasAttribute('data-dsh-claude-exit')}, opacity ${opacity}`,
   })
 }
 
 // The host's own sub-call list cap is 24 (`SUB_CALL_LIST_LIMIT` in
-// ToolCallTree.tsx, 0.2.3-alpha.4). A fade ceiling under it skips the whole
-// batch as 'over the limit' and none of the rows fades, which is exactly the
-// biggest case a reader meets: a folded call that mounted its whole list.
+// ToolCallTree.tsx, 0.2.3-alpha.4). No ceiling applies to sub-rows any more
+// because they take no fade: the biggest case a reader meets — a folded call
+// that mounted its whole list — must mount it with nothing animating at all.
 {
   const host = document.getElementById('root')
   const row = document.createElement('div')
@@ -242,8 +243,8 @@ const flowExitCount = () => window.__dshSmoothChatRise?.exited ?? 0
   await settle()
   const faded = subs.filter(child => fadedNodes.has(child)).length
   cases.push({
-    name: 'the whole sub-call list the host can mount (24 rows) fades',
-    ok: faded === 24,
+    name: 'the whole sub-call list the host can mount (24 rows) stays still',
+    ok: faded === 0,
     detail: faded + ' of 24 sub-rows faded',
   })
 }

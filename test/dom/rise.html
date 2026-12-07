@@ -159,11 +159,15 @@ const run = async () => {
     }
     inner.append(list)
     await settle()
+    // Opening or closing a call's sub-list is an instant swap on every version
+    // served: alpha.3 rebuilds its box on each state move of the running call, so
+    // a fade per rebuild reads as a layout jump and a stutter rather than as an
+    // entrance. Neither the rows nor the box they arrive in take one.
     const count = subs.filter(child => faded.has(child)).length
     cases.push({
-      name: 'a sub-call list opening fades its rows',
-      ok: count === 6,
-      detail: count + ' of 6 faded',
+      name: 'a sub-call list opening fades nothing',
+      ok: count === 0 && !faded.has(list),
+      detail: count + ' of 6 rows faded, list ' + faded.has(list),
     })
   }
 

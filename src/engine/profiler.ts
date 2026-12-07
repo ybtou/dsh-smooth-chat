@@ -91,9 +91,9 @@ export function installProfiler(_ctx: HostContext): () => void {
       const refused = Object.entries(follow.refused).filter(([, count]) => count > 0)
       if (refused.length > 0) lines.push('follow refused ' + refused.map(([why, count]) => why + ' ' + count).join('  '))
     }
-    const rise = (globalThis as { __dshSmoothChatRise?: { arrived: number, subArrived: number, departed: number, faded: number, exited: number, skipped: Record<string, number> } }).__dshSmoothChatRise
+    const rise = (globalThis as { __dshSmoothChatRise?: { arrived: number, departed: number, faded: number, exited: number, skipped: Record<string, number> } }).__dshSmoothChatRise
     if (rise !== undefined) {
-      lines.push('rise arrived ' + rise.arrived + '  sub ' + rise.subArrived + '  departed ' + rise.departed + '  faded ' + rise.faded + '  exited ' + rise.exited)
+      lines.push('rise arrived ' + rise.arrived + '  departed ' + rise.departed + '  faded ' + rise.faded + '  exited ' + rise.exited)
       const skipped = Object.entries(rise.skipped).filter(([, count]) => count > 0)
       if (skipped.length > 0) lines.push('rise skipped ' + skipped.map(([why, count]) => why + ' ' + count).join('  '))
     }

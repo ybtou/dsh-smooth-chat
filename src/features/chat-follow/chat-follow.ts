@@ -24,9 +24,10 @@ import type { Ui } from '../../core/feature'
 export function install(_ctx: HostContext, ui: Ui) {
   const stopGuard = createChatFollowGuard({
     foldBusy: () => ui.chatFold !== undefined && ui.chatFold !== null && ui.chatFold.isBusy(),
-    // No send feature of this plugin owns the reader's own entrance, so the
-    // engine's submission window is the answer.
-    submissionHeld: () => submissionHolds(),
+    // The send flight owns the reader's entrance while it is installed: the
+    // slide stands down exactly while the flight reads the row's own box. The
+    // engine's submission window is the answer on a page without it.
+    submissionHeld: () => (ui.chatSend === undefined || ui.chatSend === null ? submissionHolds() : ui.chatSend.isEntering()),
   })
   const stopProcess = createChatProcessFollow()
   document.body.setAttribute(CHAT_FOLLOW_ATTR, '')

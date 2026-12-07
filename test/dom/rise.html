@@ -1,0 +1,225 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>chat rise: the rows 0.2.3-alpha.4 mounts</title>
+<style>
+  .row { padding: 4px 0; }
+  .callRow { padding: 4px 0; }
+  .sub { padding: 2px 0 2px 22px; height: 22px; }
+</style>
+<div id="root"></div>
+<script src="./rise.js"></script>
+<script>
+const { installChatRise } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await sleep(60); await frame(); await frame() }
+
+// Which elements this module faded: an opacity animation is the only thing it starts.
+const faded = new WeakSet()
+const realAnimate = Element.prototype.animate
+Element.prototype.animate = function (frames, timing) {
+  if (Array.isArray(frames) && frames.some(item => item !== null && typeof item === 'object' && 'opacity' in item)) faded.add(this)
+  return realAnimate.call(this, frames, timing)
+}
+
+//
+// The shape 0.2.3-alpha.4 actually renders, read from its own source:
+//
+//   div.flowItem[data-chat-flow-kind=turn-process]        ChatNodeSeat
+//     div[data-step-process][data-chat-group-key]         ChatGroupSeat
+//       div[data-step-process-body]
+//         div[data-step-process-content][data-chat-flow]
+//           div.flowItem[data-chat-flow-kind=reasoning][data-chat-group-part=reasoning]
+//           div.flowItem[data-chat-flow-kind=tool-call]
+//             div.callRow[data-chat-call-id]
+//
+const flowRow = (kind, extra = {}) => {
+  const row = document.createElement('div')
+  row.className = 'flowItem row'
+  row.setAttribute('data-chat-flow-kind', kind)
+  for (const [name, value] of Object.entries(extra)) row.setAttribute(name, value)
+  row.textContent = kind + ' body'
+  return row
+}
+
+/** The group as alpha.4 mounts it, with whatever members it already holds. */
+let groupSerial = 0
+function processGroup(members, key = 'group:' + (groupSerial += 1)) {
+  const flow = document.getElementById('root')
+  const wrapper = document.createElement('div')
+  wrapper.className = 'flowItem'
+  wrapper.setAttribute('data-chat-flow-kind', 'turn-process')
+  wrapper.setAttribute('data-chat-turn', '1')
+  const group = document.createElement('div')
+  group.setAttribute('data-step-process', '')
+  group.setAttribute('data-chat-group-key', key)
+  const body = document.createElement('div')
+  body.setAttribute('data-step-process-body', '')
+  const content = document.createElement('div')
+  content.setAttribute('data-step-process-content', '')
+  content.setAttribute('data-chat-flow', '')
+  for (const member of members) content.append(member)
+  body.append(content)
+  group.append(body)
+  wrapper.append(group)
+  flow.append(wrapper)
+  return { wrapper, group, body, content }
+}
+
+/** A call row with the host own list of sub-calls. */
+function callRow(id, subCalls) {
+  const row = document.createElement('div')
+  row.className = 'callRow'
+  row.setAttribute('data-chat-call-id', id)
+  if (subCalls > 0) {
+    const list = document.createElement('div')
+    list.setAttribute('data-subcalls', '')
+    for (let i = 0; i < subCalls; i += 1) {
+      const child = document.createElement('div')
+      child.className = 'sub'
+      child.setAttribute('data-chat-call-id', id + '.' + i)
+      child.textContent = 'sub ' + i
+      list.append(child)
+    }
+    row.append(list)
+  }
+  return row
+}
+
+const stop = installChatRise()
+
+const run = async () => {
+  // 1. A reasoning row arriving into a group that already stands.
+  {
+    const { content } = processGroup([])
+    await settle()
+    const reasoning = flowRow('reasoning', { 'data-chat-group-part': 'reasoning' })
+    content.append(reasoning)
+    await settle()
+    cases.push({
+      name: 'a reasoning row arriving in a group that stands fades',
+      ok: faded.has(reasoning),
+      detail: 'faded ' + faded.has(reasoning),
+    })
+    document.getElementById('root').replaceChildren()
+    await settle()
+  }
+
+  // 2. A tool-call row arriving into the same group.
+  {
+    const { content } = processGroup([])
+    await settle()
+    const call = flowRow('tool-call')
+    const inner = callRow('call:2', 0)
+    call.append(inner)
+    content.append(call)
+    await settle()
+    cases.push({
+      name: 'a tool-call row arriving in a group that stands fades',
+      ok: faded.has(call),
+      detail: 'outer faded ' + faded.has(call) + ', inner faded ' + faded.has(inner),
+    })
+    document.getElementById('root').replaceChildren()
+    await settle()
+  }
+
+  // 3. The whole group mounted at once with its members.
+  {
+    const members = [flowRow('reasoning', { 'data-chat-group-part': 'reasoning' }), flowRow('tool-call')]
+    const { wrapper } = processGroup(members)
+    await settle()
+    cases.push({
+      name: 'a group mounted with its members fades them',
+      ok: members.some(row => faded.has(row)) || faded.has(wrapper),
+      detail: 'group ' + faded.has(wrapper) + ', member1 ' + faded.has(members[0]) + ', member2 ' + faded.has(members[1]),
+    })
+    document.getElementById('root').replaceChildren()
+    await settle()
+  }
+
+  // 4. A tool card opening its sub-call list.
+  {
+    const call = flowRow('tool-call')
+    const inner = callRow('call:3', 0)
+    call.append(inner)
+    const { content } = processGroup([call])
+    await settle()
+    const list = document.createElement('div')
+    list.setAttribute('data-subcalls', '')
+    const subs = []
+    for (let i = 0; i < 6; i += 1) {
+      const child = document.createElement('div')
+      child.className = 'sub'
+      child.setAttribute('data-chat-call-id', 'call:3.' + i)
+      child.textContent = 'sub ' + i
+      list.append(child)
+      subs.push(child)
+    }
+    inner.append(list)
+    await settle()
+    // Opening or closing a call's sub-list is an instant swap on every version
+    // served: alpha.3 rebuilds its box on each state move of the running call, so
+    // a fade per rebuild reads as a layout jump and a stutter rather than as an
+    // entrance. Neither the rows nor the box they arrive in take one.
+    const count = subs.filter(child => faded.has(child)).length
+    cases.push({
+      name: 'a sub-call list opening fades nothing',
+      ok: count === 0 && !faded.has(list),
+      detail: count + ' of 6 rows faded, list ' + faded.has(list),
+    })
+  }
+
+
+  // 5. A box chat-fold is rolling open fades its own body: a row that lands
+  //    inside it must not fade a second time, or the body's own opacity and the
+  //    row's stack into one muddy entrance.
+  {
+    const { content } = processGroup([])
+    content.setAttribute('data-dsh-claude-rolling', '')
+    await settle()
+    const rolling = flowRow('reasoning', { 'data-chat-group-part': 'reasoning' })
+    content.append(rolling)
+    await settle()
+    cases.push({
+      name: 'a row arriving inside a box rolling open does not fade again',
+      ok: !faded.has(rolling),
+      detail: 'faded ' + faded.has(rolling),
+    })
+    document.getElementById('root').replaceChildren()
+    await settle()
+  }
+
+
+  // 6. The same group mounting a second time is a transcript, not news: a host
+  //    remounts a group on a re-render, on a session switch, and when a page of
+  //    history is scrolled back to. Its key is what tells the two apart.
+  {
+    const key = 'group:remount'
+    const first = flowRow('reasoning', { 'data-chat-group-part': 'reasoning' })
+    processGroup([first], key)
+    await settle()
+    const firstFaded = faded.has(first)
+    document.getElementById('root').replaceChildren()
+    await settle()
+    const second = flowRow('reasoning', { 'data-chat-group-part': 'reasoning' })
+    processGroup([second], key)
+    await settle()
+    cases.push({
+      name: 'a group mounting a second time does not fade again',
+      ok: firstFaded && !faded.has(second),
+      detail: 'first ' + firstFaded + ', remount ' + faded.has(second),
+    })
+    document.getElementById('root').replaceChildren()
+    await settle()
+  }
+
+  stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? 'PASS' : 'FAIL'
+}
+
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String(error && error.stack || error) }] } })
+</script>

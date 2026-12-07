@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reveal gaps: the wait between two batches is recorded</title>
+<div id="root"></div>
+<script src="./reveal-gaps.js"></script>
+<script>
+const { installChatReveal } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await frame(); await sleep(40); await frame() }
+
+function container() {
+  const node = document.createElement("div")
+  node.setAttribute("data-streaming", "")
+  const block = document.createElement("div")
+  block.setAttribute("data-markdown-variant", "")
+  const text = document.createElement("p")
+  text.textContent = "起始"
+  block.append(text)
+  node.append(block)
+  document.getElementById("root").replaceChildren(node)
+  return text
+}
+
+const stop = installChatReveal({ get: () => undefined, effect: (fn) => { window.__teardown = fn; return () => {} } }, {})
+
+const run = async () => {
+  const text = container()
+  await settle()
+  const before = window.__dshSmoothChatReveal?.batches ?? 0
+
+  // Two batches with a deliberate pause between them: that pause is what the
+  // record is for, and it is the same shape a slow model delivery has.
+  text.textContent = "起始" + "甲".repeat(20)
+  await settle()
+  await sleep(130)
+  text.textContent = "起始" + "甲".repeat(20) + "乙".repeat(20)
+  await settle()
+
+  const tally = window.__dshSmoothChatReveal
+  const stats = tally?.stats
+  cases.push({
+    name: "the wait between two batches is recorded",
+    ok: tally !== undefined && (tally.batches - before) >= 2 && (stats?.maxGapMs ?? 0) >= 100,
+    detail: `batches +${(tally?.batches ?? 0) - before}, max gap ${(stats?.maxGapMs ?? 0).toFixed(0)}ms`,
+  })
+  cases.push({
+    name: "a pause longer than fifty milliseconds is counted",
+    ok: (stats?.gapsOver50 ?? 0) >= 1,
+    detail: `${stats?.gapsOver50 ?? 0} batches waited more than 50ms`,
+  })
+
+  stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

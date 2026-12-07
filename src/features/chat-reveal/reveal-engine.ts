@@ -6,7 +6,7 @@ import { STREAMING_ATTRIBUTE, STREAMING_SELECTOR } from '@dsh-smooth-chat/contra
 import { createRunColourPublisher } from './reveal-colour'
 import { createRevealScanner } from './reveal-diff'
 import { createRevealPainter } from './reveal-paint'
-import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
+import { CHAT_REVEAL_FOLD_QUIET_MS, CHAT_REVEAL_HIGHLIGHT_PREFIX, CHAT_REVEAL_OVERLOAD_RECORDS, CHAT_REVEAL_STEPS, createRevealState } from './reveal-params'
 import type { RevealState } from './reveal-params'
 
 /**
@@ -170,7 +170,44 @@ export function createChatRevealEngine() {
   // composer) triggers no scan, and a change inside a container rescans only
   // that one. A full look is left to a container appearing, disappearing, or
   // gaining or losing data-streaming.
+  /** When the last batch was read: the gap to the next one says how busy the main thread was. */
+  /** What this engine saw, for the debug panel and for a reader chasing a missing fade. */
+  const tally = { batches: 0, overloaded: 0, skips: state.skips, stats: state.stats }
+  ;(globalThis as { __dshSmoothChatReveal?: typeof tally }).__dshSmoothChatReveal = tally
+  /** When the previous batch arrived, for the gap the stats keep. */
+  let lastBatchAt = 0
+  /** Silence past this is a new answer, not a pause inside one. */
+  const NEW_ANSWER_GAP_MS = 5000
   const onRecords = (records: MutationRecord[]) => {
+    tally.batches += 1
+    const arrivedAt = performance.now()
+    if (lastBatchAt !== 0) {
+      const gap = arrivedAt - lastBatchAt
+      if (gap > NEW_ANSWER_GAP_MS) {
+        // Silence that long is not a pause inside an answer, it is the answer
+        // after it: the reading restarts, or the number would describe the whole
+        // page's lifetime and a reader would chase a gap from ten minutes ago.
+        state.stats.maxGapMs = 0
+        state.stats.gapsOver50 = 0
+      } else {
+        if (gap > state.stats.maxGapMs) state.stats.maxGapMs = gap
+        if (gap > 50) state.stats.gapsOver50 += 1
+      }
+    }
+    lastBatchAt = arrivedAt
+    // The host's own heavy work rather than a stream of characters: a code
+    // fence closing, a table laid out, a block replaced. A streaming append is
+    // one or two records, so a batch of a hundred and twenty is a commit that
+    // already missed its frame, and the fade's work would be stacked on it.
+    //
+    // The gap to the previous batch used to count as well, and that was wrong:
+    // a gap measures the task BEFORE this batch, not this one. On a host that
+    // shows a tool call at a time, a gap is routine — every batch that followed
+    // a tool call was called overloaded and lost its fade, which is the whole of
+    // an answer written between tool calls. A busy main thread is measured where
+    // it can be: the painter's own slow-frame run, which yields for a while.
+    const overloaded = records.length >= CHAT_REVEAL_OVERLOAD_RECORDS
+    if (overloaded) tally.overloaded += 1
     let everything = false
     const touched = new Set<Element>()
     const changes = new Map<Element, MutationRecord[]>()
@@ -201,8 +238,8 @@ export function createChatRevealEngine() {
         if (state.liveContainers.some(live => live === removed || removed.contains(live))) everything = true
       }
     }
-    if (everything) scan(null)
-    else if (touched.size > 0) scan(touched, changes)
+    if (everything) scan(null, undefined, overloaded)
+    else if (touched.size > 0) scan(touched, changes, overloaded)
   }
   const stopMutations = subscribeMutations(document.body, {
     subtree: true,

@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bus: a heavy batch waits for the next task unless the subscriber paints from it</title>
+<div id="host"></div>
+<script src="./bus-defer.js"></script>
+<script>
+const { subscribeMutations } = window.Verify
+
+const cases = []
+const flushMicrotasks = () => Promise.resolve()
+const nextTask = () => new Promise(resolve => setTimeout(resolve, 0))
+
+/** Subscribe twice: one plain, one that declares its writes are read by the same frame. */
+function watchPair() {
+  const seen = { plain: 0, fast: 0 }
+  const log = []
+  // The harness writes its own output into <body>, and the bus watches body: only
+  // batches that touch the fixture's host are this case's business.
+  const host = document.getElementById("host")
+  const mine = (records) => records.some(record => host.contains(record.target))
+  const note = (who) => (records) => {
+    if (!mine(records)) return
+    seen[who] += 1
+    log.push(who + ':' + records.length)
+  }
+  const stops = [
+    subscribeMutations(document.body, { childList: true, subtree: true }, note('plain')),
+    subscribeMutations(document.body, { childList: true, subtree: true, beforePaint: true }, note('fast')),
+  ]
+  return { seen, log, stop: () => stops.forEach(fn => fn()) }
+}
+
+/** A mount heavy enough for the weight threshold: one added element with many direct children. */
+function mountWide(count) {
+  const box = document.createElement("div")
+  for (let i = 0; i < count; i += 1) {
+    const cell = document.createElement("span")
+    cell.textContent = "c"
+    box.append(cell)
+  }
+  document.getElementById("host").append(box)
+  return box
+}
+
+/** A mount shaped like a rendered table: one wrapper, one table, rows inside it. */
+function mountTable(rows) {
+  const box = document.createElement("div")
+  const table = document.createElement("table")
+  const body = document.createElement("tbody")
+  for (let i = 0; i < rows; i += 1) {
+    const tr = document.createElement("tr")
+    for (let c = 0; c < 4; c += 1) {
+      const td = document.createElement("td")
+      td.textContent = "cell " + i + " " + c
+      tr.append(td)
+    }
+    body.append(tr)
+  }
+  table.append(body)
+  box.append(table)
+  document.getElementById("host").append(box)
+  return box
+}
+
+const run = async () => {
+  // 1. A small batch reaches every subscriber before the task ends.
+  {
+    const { seen, log, stop } = watchPair()
+    document.getElementById("host").append(document.createElement("p"))
+    await flushMicrotasks()
+    await nextTask()
+    stop()
+    cases.push({
+      name: "a small batch reaches both subscribers before the next task",
+      ok: seen.fast === 1 && seen.plain === 1,
+      detail: `before paint ${seen.fast}, plain ${seen.plain} | ${log.join(' ; ')}`
+    })
+  }
+
+  // 2. A heavy batch reaches the beforePaint subscriber now, the plain one later.
+  //    This is what keeps a fade from starting a frame after the text painted.
+  {
+    const { seen, stop } = watchPair()
+    mountWide(200)
+    await flushMicrotasks()
+    const early = { ...seen }
+    await nextTask()
+    await nextTask()
+    const late = { ...seen }
+    stop()
+    cases.push({
+      name: "a heavy batch waits for the next task unless the subscriber declares beforePaint",
+      ok: early.fast === 1 && early.plain === 0 && late.plain === 1,
+      detail: `before paint: fast ${early.fast}, plain ${early.plain}; after a task: plain ${late.plain}`
+    })
+  }
+
+  // 3. A rendered table is one wrapper holding one table: its direct-child count
+  //    is small however many rows it has, so it stays a small batch.
+  {
+    const { seen, stop } = watchPair()
+    mountTable(40)
+    await flushMicrotasks()
+    const early = { ...seen }
+    await nextTask()
+    stop()
+    cases.push({
+      name: "a table mount is not a heavy batch",
+      ok: early.plain === 1,
+      detail: `plain ran before the next task: ${early.plain === 1}`
+    })
+  }
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

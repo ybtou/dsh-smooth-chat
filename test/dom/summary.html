@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>process summary: the header sentence draws itself</title>
+<style>
+  .header { display: flex; gap: 6px; width: 420px; }
+</style>
+<div id="root"></div>
+<script src="./summary.js"></script>
+<script>
+const { createProcessSummary } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await frame(); await sleep(60); await frame() }
+
+let serial = 0
+/** One group, as alpha.4 mounts it: a header with its own words, and a content box. */
+function group(rows) {
+  const root = document.getElementById('root')
+  const wrapper = document.createElement('div')
+  wrapper.className = 'flowItem'
+  wrapper.setAttribute('data-chat-flow-kind', 'turn-process')
+  wrapper.setAttribute('data-chat-turn', String(serial += 1))
+  const host = document.createElement('div')
+  host.setAttribute('data-step-process', '')
+  host.setAttribute('data-chat-group-key', 'group:s' + serial)
+  const header = document.createElement('button')
+  header.type = 'button'
+  header.setAttribute('data-process-activity', 'tool')
+  const label = document.createElement('span')
+  label.textContent = '调用 3 次工具'
+  header.append(label)
+  const content = document.createElement('div')
+  content.setAttribute('data-step-process-content', '')
+  content.setAttribute("data-chat-flow", "")
+  for (const row of rows) {
+    const element = document.createElement('div')
+    element.className = 'flowItem'
+    element.setAttribute('data-chat-flow-kind', row.kind)
+    if (row.part !== undefined) element.setAttribute('data-chat-group-part', row.part)
+    content.append(element)
+  }
+  host.append(header, content)
+  wrapper.append(host)
+  root.append(wrapper)
+  return { host, header, label, content }
+}
+
+const addition = kind => {
+  const element = document.createElement('div')
+  element.className = 'flowItem'
+  element.setAttribute('data-chat-flow-kind', kind)
+  return element
+}
+
+const stop = createProcessSummary()
+const rollDigits = header => [...header.querySelectorAll("[data-dsh-claude-roll]")].map(d => d.getAttribute("data-dsh-claude-roll") + ":" + d.textContent)
+
+const run = async () => {
+  const { host, header, label, content } = group([
+    { kind: 'assistant-step', part: 'reasoning' },
+    { kind: 'assistant-step', part: 'reasoning' },
+    { kind: 'assistant-step', part: 'response' },
+    { kind: 'tool-call' },
+    { kind: 'tool-call' },
+    { kind: 'tool-call' },
+  ])
+  await settle()
+
+  const summary = header.querySelector(".dsh-claude-process-summary")
+  cases.push({
+    name: "the host sentence is replaced and a summary stands in its place",
+    ok: label.hasAttribute("data-dsh-claude-summary-replaced") && summary !== null && host.hasAttribute("data-dsh-claude-summary"),
+    detail: "label " + label.hasAttribute("data-dsh-claude-summary-replaced") + ", summary " + (summary !== null) + ", group " + host.hasAttribute("data-dsh-claude-summary"),
+  })
+
+  const name = header.getAttribute("aria-label") ?? ""
+  cases.push({
+    name: "the accessible name is the full sentence, with every figure in it",
+    ok: name.includes("2 次思考") && name.includes("1 段文字") && name.includes("3 次工具"),
+    detail: JSON.stringify(name),
+  })
+
+  content.append(addition("tool-call"))
+  await settle()
+  const states = rollDigits(header)
+  cases.push({
+    name: "a count that moved rolls from the digit it showed",
+    ok: states.some(s => s.startsWith("exit:3")) && states.some(s => s.startsWith("enter:4")),
+    detail: JSON.stringify(states),
+  })
+
+  document.getElementById("root").replaceChildren()
+  await settle()
+  cases.push({
+    name: "a removed group takes its summary with it",
+    ok: header.querySelector(".dsh-claude-process-summary") === null && !label.hasAttribute("data-dsh-claude-summary-replaced"),
+    detail: "summary " + (header.querySelector(".dsh-claude-process-summary") !== null) + ", label " + label.hasAttribute("data-dsh-claude-summary-replaced"),
+  })
+
+  stop.stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

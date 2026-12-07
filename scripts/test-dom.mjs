@@ -24,6 +24,23 @@ const PAGES = [
   { page: 'reveal.html', entry: 'entry.ts', bundle: 'reveal.js' },
   { page: 'fold-open.html', entry: 'fold-open-entry.ts', bundle: 'fold-open.js' },
   { page: 'exit.html', entry: 'exit-entry.ts', bundle: 'exit.js' },
+  { page: 'flight.html', entry: 'flight-entry.ts', bundle: 'flight.js' },
+  { page: 'marker.html', entry: 'marker-entry.ts', bundle: 'marker.js' },
+  { page: 'summary.html', entry: 'summary-entry.ts', bundle: 'summary.js' },
+  { page: 'wait-line.html', entry: 'wait-line-entry.ts', bundle: 'wait-line.js' },
+  { page: 'message-fold.html', entry: 'message-fold-entry.ts', bundle: 'message-fold.js' },
+  { page: 'sodium.html', entry: 'sodium-entry.ts', bundle: 'sodium.js' },
+  { page: 'reveal-gaps.html', entry: 'reveal-gaps-entry.ts', bundle: 'reveal-gaps.js' },
+  { page: 'reveal-skip.html', entry: 'reveal-skip-entry.ts', bundle: 'reveal-skip.js' },
+  { page: 'reveal-blank.html', entry: 'reveal-blank-entry.ts', bundle: 'reveal-blank.js' },
+  { page: 'table-capped.html', entry: 'table-capped-entry.ts', bundle: 'table-capped.js' },
+  { page: 'table-pin.html', entry: 'table-pin-entry.ts', bundle: 'table-pin.js' },
+  { page: 'nested-pin.html', entry: 'nested-pin-entry.ts', bundle: 'nested-pin.js' },
+  { page: 'process-follow.html', entry: 'process-follow-entry.ts', bundle: 'process-follow.js' },
+  { page: 'bus-defer.html', entry: 'bus-defer-entry.ts', bundle: 'bus-defer.js' },
+  { page: 'bus-cost.html', entry: 'bus-cost-entry.ts', bundle: 'bus-cost.js' },
+  { page: 'rise.html', entry: 'rise-entry.ts', bundle: 'rise.js' },
+  { page: 'overload.html', entry: 'overload-entry.ts', bundle: 'overload.js' },
 ]
 const PORT = Number(process.env.DOM_TEST_PORT ?? 9450)
 const BROWSERS = [

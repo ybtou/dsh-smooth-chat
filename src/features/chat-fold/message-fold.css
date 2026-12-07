@@ -1,0 +1,40 @@
+/* ---------- folding the reader's own long message ---------- */
+/* message-fold.ts reads these two tokens so its measurement and this clamp agree. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] {
+  --dsh-claude-message-fold-cap: 320px;
+  --dsh-claude-message-fold-fade: 40px;
+}
+
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-dsh-claude-message-fold="collapsed"] {
+  /* border-box makes the cap the box the reader sees, which is what the module
+     compares its own reading against. */
+  box-sizing: border-box;
+  max-height: var(--dsh-claude-message-fold-cap);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--dsh-claude-message-fold-fade)), transparent 100%);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--dsh-claude-message-fold-fade)), transparent 100%);
+}
+
+/* The toggle: the host's own type and ink at a smaller step. It sits under the
+   bubble, right-aligned by the message stack's own alignment. */
+body[data-dsh-smooth-chat] .dsh-claude-message-fold-toggle {
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-message-fold-toggle:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-message-fold-toggle:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #d97757);
+  outline-offset: 1px;
+}

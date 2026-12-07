@@ -1,0 +1,190 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bus: what ten live selectors cost per added node</title>
+<div id="host"></div>
+<script src="./bus-cost.js"></script>
+<script>
+const { observeMatches } = window.Verify
+
+const cases = []
+const nextTask = () => new Promise(resolve => setTimeout(resolve, 0))
+
+// The selectors this plugin keeps live at once, near enough: each is a real
+// attribute selector from src/contracts/dom.ts or a column class.
+const SELECTORS = [
+  "[data-chat-call-id]",
+  "[data-message-bubble]",
+  "[data-step-process]",
+  "[data-chat-running]",
+  "[data-step-process-body]",
+  "[data-streaming]",
+  "[data-chat-node-key]",
+  "[data-subcalls]",
+  "[data-turn-process]",
+  "[data-chat-flow]",
+]
+
+/** Count the DOM questions the bus asks while one batch is delivered. */
+function counting(fn) {
+  const counts = { matches: 0, querySelectorAll: 0, hasAttribute: 0, closest: 0 }
+  const original = {
+    matches: Element.prototype.matches,
+    querySelectorAll: Element.prototype.querySelectorAll,
+    hasAttribute: Element.prototype.hasAttribute,
+    closest: Element.prototype.closest,
+  }
+  Element.prototype.matches = function (...args) { counts.matches += 1; return original.matches.apply(this, args) }
+  Element.prototype.querySelectorAll = function (...args) { counts.querySelectorAll += 1; return original.querySelectorAll.apply(this, args) }
+  Element.prototype.hasAttribute = function (...args) { counts.hasAttribute += 1; return original.hasAttribute.apply(this, args) }
+  Element.prototype.closest = function (...args) { counts.closest += 1; return original.closest.apply(this, args) }
+  return fn().then(value => {
+    Object.assign(Element.prototype, original)
+    return { counts, value }
+  })
+}
+
+/** A mount shaped like a conversation: many small blocks, none of them a match. */
+function mountConversation(blocks) {
+  const host = document.getElementById("host")
+  const root = document.createElement("div")
+  for (let i = 0; i < blocks; i += 1) {
+    const block = document.createElement("div")
+    block.className = "block"
+    const span = document.createElement("span")
+    span.textContent = "line " + i
+    block.append(span)
+    root.append(block)
+  }
+  host.replaceChildren(root)
+  return root
+}
+
+/** Deliver one batch and come back once its callbacks have run. */
+async function settle() {
+  // MutationObserver callbacks are microtasks: three checkpoints is past them
+  // without paying for a timer, so the loop below measures the bus, not setTimeout.
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+}
+
+/** Run `rounds` one-node batches and return the microseconds each took. */
+async function timeBatches(rounds) {
+  const host = document.getElementById("host")
+  const started = performance.now()
+  for (let i = 0; i < rounds; i += 1) {
+    const node = document.createElement("span")
+    node.textContent = "x"
+    host.append(node)
+    await settle()
+  }
+  return ((performance.now() - started) * 1000) / rounds
+}
+
+const run = async () => {
+  const lists = SELECTORS.map(selector => observeMatches(selector))
+  await nextTask()
+
+  // 0. What ten live selectors cost against one, over the same batches. The
+  //    difference is what a merged walk would save; the absolute number is what
+  //    decides whether it is worth 748 lines.
+  {
+    await timeBatches(40)
+    const many = await timeBatches(300)
+    for (let i = 1; i < lists.length; i += 1) lists[i].release()
+    await timeBatches(40)
+    const one = await timeBatches(300)
+    lists.length = 1
+    cases.push({
+      name: `ten selectors ${many.toFixed(1)}us a batch, one selector ${one.toFixed(1)}us, so nine cost ${(many - one).toFixed(1)}us`,
+      // A budget, not a comparison: a frame is 16700us, so ten selectors may not
+      // cost a hundredth of one. Measured 20us; ten times that is a regression.
+      ok: many < 200,
+      detail: `per batch: ${many.toFixed(1)}us vs ${one.toFixed(1)}us`
+    })
+  }
+
+  const restored = SELECTORS.map(selector => observeMatches(selector))
+  lists.push(...restored.slice(1))
+  await nextTask()
+
+  // 1. A small streaming batch: one added element.
+  {
+    const { counts } = await counting(async () => {
+      document.getElementById("host").append(document.createElement("p"))
+      await nextTask()
+      await nextTask()
+    })
+    cases.push({
+      name: `one added node: matches ${counts.matches}, querySelectorAll ${counts.querySelectorAll} over ${SELECTORS.length} selectors`,
+      ok: counts.matches + counts.querySelectorAll > 0,
+      detail: `${SELECTORS.length} selectors: matches ${counts.matches}, querySelectorAll ${counts.querySelectorAll}`
+    })
+  }
+
+  // 2. A session-sized mount: the batch the deferral exists for.
+  {
+    const { counts } = await counting(async () => {
+      mountConversation(60)
+      await nextTask()
+      await nextTask()
+      await nextTask()
+    })
+    const perSelector = (counts.matches + counts.querySelectorAll) / SELECTORS.length
+    cases.push({
+      name: `60-block mount: matches ${counts.matches}, querySelectorAll ${counts.querySelectorAll}, about ${((counts.matches + counts.querySelectorAll) / SELECTORS.length).toFixed(0)} per selector`,
+      ok: counts.matches + counts.querySelectorAll > 0,
+      detail: `${SELECTORS.length} selectors: matches ${counts.matches}, querySelectorAll ${counts.querySelectorAll}, about ${perSelector.toFixed(0)} per selector`
+    })
+  }
+
+  // 3. The expensive shape: a conversation that MATCHES, then leaves. Every
+  //    registry holds the elements and walks its own set on removal, so this is
+  //    where a per-selector design and a merged one differ most.
+  {
+    const host = document.getElementById("host")
+    /** A block carrying the marks these selectors look for. */
+    function markedBlock(index) {
+      const block = document.createElement("div")
+      block.setAttribute("data-chat-node-key", "k" + index)
+      block.setAttribute("data-turn-process", "")
+      block.setAttribute("data-step-process", "")
+      block.textContent = "block " + index
+      return block
+    }
+    async function timeRemoval(rounds) {
+      const started = performance.now()
+      for (let i = 0; i < rounds; i += 1) {
+        const root = document.createElement("div")
+        for (let k = 0; k < 40; k += 1) root.append(markedBlock(i * 40 + k))
+        host.replaceChildren(root)
+        await settle()
+        root.remove()
+        await settle()
+      }
+      return ((performance.now() - started) * 1000) / rounds
+    }
+    await timeRemoval(5)
+    const many = await timeRemoval(30)
+    for (let i = 1; i < lists.length; i += 1) lists[i].release()
+    await timeRemoval(5)
+    const one = await timeRemoval(30)
+    lists.length = 1
+    cases.push({
+      name: `a matching mount plus removal: ten selectors ${many.toFixed(0)}us a round, one ${one.toFixed(0)}us, so nine cost ${(many - one).toFixed(0)}us`,
+      // Measured 140us against an 8ms deferred slice; a round costing 2ms would
+      // mean the per-selector pruning has become the batch's problem.
+      ok: many < 2000,
+      detail: `per round (40 marked blocks mounted and removed): ${many.toFixed(0)}us vs ${one.toFixed(0)}us`
+    })
+    for (let i = 1; i < SELECTORS.length; i += 1) lists.push(observeMatches(SELECTORS[i]))
+    await nextTask()
+  }
+
+  for (const list of lists) list.release()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

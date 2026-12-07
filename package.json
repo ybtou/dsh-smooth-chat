@@ -1,7 +1,7 @@
 {
   "name": "dsh-smooth-chat",
   "description": "Smooth conversation motion for the DeepSeek Harness (dsh) web GUI: streamed-text fade, folding with fade and glide, streamed reasoning, eased stream follow, a gliding composer caret, and long-conversation layout",
-  "version": "0.2.0",
+  "version": "0.5.26-ci",
   "type": "module",
   "main": "lib/host/index.js",
   "icon": "./icon.svg",
@@ -10,8 +10,10 @@
     "generate": "node scripts/generate.mjs",
     "test": "node --import ./test/alias-hook.mjs --test test/",
     "typecheck": "tsc --noEmit && tsc -p test --noEmit",
+    "channel": "node scripts/version.mjs",
     "prepare": "node scripts/build.mjs",
-    "test:dom": "node scripts/test-dom.mjs"
+    "test:dom": "node scripts/test-dom.mjs",
+    "check:host": "node scripts/check-host-contracts.mjs"
   },
   "exports": {
     ".": "./lib/host/index.js",
@@ -21,7 +23,7 @@
   },
   "dsh": {
     "engines": {
-      "dsh": ">=0.2.2-rc.5 <0.3.1"
+      "dsh": ">=0.2.2-rc.5 <=0.3.0"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -34,7 +36,11 @@
   "devDependencies": {
     "@types/node": "^22.20.7",
     "esbuild": "0.28.2",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
   },
   "license": "MIT",
   "files": [
@@ -44,5 +50,9 @@
     "README.md",
     "LICENSE",
     "NOTICE.md"
-  ]
+  ],
+  "peerDependencies": {
+    "react": "^18.2.0 || ^19.0.0",
+    "react-dom": "^18.2.0 || ^19.0.0"
+  }
 }

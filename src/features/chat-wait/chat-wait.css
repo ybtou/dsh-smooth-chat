@@ -1,0 +1,11 @@
+/* ---------- the waiting badge ---------- */
+/* The host draws the running line itself and this feature leaves it alone: below
+   the session's own margin there is nothing here at all, and past it one badge is
+   appended at the end of the row. Nothing of the host's is hidden or replaced, and
+   the row's own layout does not move. */
+
+body[data-dsh-smooth-chat] [data-dsh-claude-wait] {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}

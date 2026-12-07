@@ -21,6 +21,12 @@ export function inPagePixels(value: number) {
   return value / pageZoomFactor()
 }
 
+/** The window's size, in the pixels the page's own styles read. */
+export function pageViewport() {
+  const factor = pageZoomFactor()
+  return { width: window.innerWidth / factor, height: window.innerHeight / factor }
+}
+
 /**
  * A measured box, in the pixels the page's own styles read. A fresh box, so a
  * caller may keep the measured one for a later comparison.

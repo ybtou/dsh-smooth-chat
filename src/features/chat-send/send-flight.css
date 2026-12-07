@@ -1,0 +1,15 @@
+/* visibility preserves the destination box that the stand-in measures each frame. */
+body[data-dsh-smooth-chat] [data-dsh-claude-send-flight] {
+  visibility: hidden;
+}
+
+/* Keep the stand-in above page stacking contexts during flight. */
+body[data-dsh-smooth-chat] [data-dsh-claude-send-ghost] {
+  z-index: var(--dsh-claude-layer-takeover, 2147483000);
+}
+
+/* display:contents links retain pseudo-elements; suppress the desktop titlebar strip on the imitation chain. */
+body[data-dsh-smooth-chat] [data-dsh-claude-send-ghost] [data-dsh-claude-send-link]::before,
+body[data-dsh-smooth-chat] [data-dsh-claude-send-ghost] [data-dsh-claude-send-link]::after {
+  content: none;
+}

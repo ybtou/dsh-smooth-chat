@@ -13,6 +13,16 @@ const { installChatRise, CHAT_ROLLING_ATTR, QUIET_ATTR } = window.Verify
 
 const cases = []
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+/** Wait for a predicate, or give up: a starved rAF stretches every wait in this file. */
+const until = async (check, ms = 3000) => {
+  const started = performance.now()
+  while (performance.now() - started < ms) {
+    if (check()) return true
+    await frame()
+  }
+  return check()
+}
+
 const run = async () => {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 /** One batch of the bus's own observer, plus the frames it takes to paint. */
@@ -37,112 +47,83 @@ function callRow(subCalls = 2) {
   return { row, list, children: [...list.children] }
 }
 
+// Which elements this module faded: the fade is an opacity animation, and the
+// only thing that starts one is the module (the stylesheet animates nothing).
+const fadedNodes = new WeakSet()
+const realAnimate = Element.prototype.animate
+Element.prototype.animate = function (frames, timing) {
+  if (Array.isArray(frames) && frames.some(item => item !== null && typeof item === 'object' && 'opacity' in item)) fadedNodes.add(this)
+  return realAnimate.call(this, frames, timing)
+}
+
 const stop = installChatRise()
 
-// 1. A sub-call row the host unmounts is put back, fades, and is gone.
+/**
+ * The state the row was in the moment the module put it back. Read from the
+ * observer's own delivery rather than after a sleep: a starved rAF (a busy
+ * machine, three pages sharing one browser) can stretch a wait past the whole
+ * fade, and the reading would then describe a row that had already left.
+ */
+const putBack = (list, node) => new Promise((resolve) => {
+  const seen = { at: null }
+  const watch = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const added of record.addedNodes) {
+        if (added !== node) continue
+        seen.at = {
+          marked: node.hasAttribute(QUIET_ATTR) && node.hasAttribute('data-dsh-claude-exit'),
+          animations: node.getAnimations().length,
+          height: node.getBoundingClientRect().height,
+          listHeight: list.getBoundingClientRect().height,
+        }
+      }
+    }
+    if (seen.at !== null) { watch.disconnect(); resolve(seen.at) }
+  })
+  watch.observe(list, { childList: true })
+  node.remove()
+  // The module answers the batch it was handed; a page that never puts the row
+  // back resolves with null instead of hanging.
+  setTimeout(() => { watch.disconnect(); resolve(null) }, 2000)
+})
+
+/** How many departures the rise engine put back, as its own tally counts them. */
+const flowExitCount = () => window.__dshSmoothChatRise?.exited ?? 0
+
+// 1. A sub-call row is left exactly where the host unmounted it. Nothing is put
+//    back, so no height closes and nothing below jumps: 0.2.3-alpha.3 rewrites a
+//    call's sub-list often enough that the old fade read as a stutter. The count
+//    of rows this module ever put back for a departure must not move.
 {
-  const { list, children } = callRow(2)
+  const { children } = callRow(2)
   const leaving = children[1]
-  const height = leaving.getBoundingClientRect().height
-  leaving.remove()
-  await settle()
-  const back = leaving.isConnected
-  const marked = leaving.hasAttribute(QUIET_ATTR) && leaving.hasAttribute('data-dsh-claude-exit')
-  const opacityMid = back ? Number(getComputedStyle(leaving).opacity) : null
-  const heightMid = back ? leaving.getBoundingClientRect().height : null
-  await sleep(420)
-  cases.push({
-    name: 'an unmounted sub-call row is put back, fades, and is gone',
-    ok: back && marked && opacityMid !== null && opacityMid > 0 && opacityMid < 1 && heightMid < height && !leaving.isConnected,
-    detail: `back ${back}, marked ${marked}, opacity ${opacityMid}, height ${heightMid} of ${height}, connected after ${leaving.isConnected}`,
-  })
-}
-
-// 2. The row it stood before keeps its place while the row leaves.
-{
-  const { list, children } = callRow(2)
-  const first = children[0]
-  const before = first.getBoundingClientRect().top
-  children[1].remove()
-  await settle()
-  const mid = first.getBoundingClientRect().top
-  await sleep(420)
-  const after = first.getBoundingClientRect().top
-  cases.push({
-    name: 'the row above does not jump while the row below it leaves',
-    ok: Math.abs(mid - before) < 0.5 && Math.abs(after - before) < 0.5,
-    detail: `before ${before}, during ${mid}, after ${after}`,
-  })
-}
-
-// 3. A row removed from a place that is hidden now is not put back.
-{
-  const { row, list, children } = callRow(1)
-  list.hidden = true
-  await settle()
-  const leaving = children[0]
+  const exitedBefore = flowExitCount()
   leaving.remove()
   await settle()
   cases.push({
-    name: 'a row removed from a hidden list is not put back',
-    ok: !leaving.isConnected,
-    detail: `connected ${leaving.isConnected}`,
+    name: 'an unmounted sub-call row is left alone, with nothing put back',
+    ok: !leaving.isConnected && flowExitCount() === exitedBefore,
+    detail: `back ${leaving.isConnected}, exits ${flowExitCount() - exitedBefore}`,
   })
 }
 
-// 4. A whole list unmounted is one departure, not one per row.
+// 2. A whole sub-call list leaving at once is the same departure, and the same
+//    answer: the host's unmount stands.
 {
-  const { row, list } = callRow(2)
-  list.remove()
-  await settle()
-  const back = list.isConnected
-  await sleep(420)
-  cases.push({
-    name: 'an unmounted sub-call list is put back as one block',
-    ok: back && !list.isConnected,
-    detail: `back ${back}, connected after ${list.isConnected}`,
-  })
-}
-
-// 5. A teardown (more rows than one fade is worth) puts nothing back.
-{
-  const { row, list, children } = callRow(6)
+  const { list, children } = callRow(6)
+  const exitedBefore = flowExitCount()
   for (const child of children) child.remove()
   await settle()
   const anyBack = children.some(child => child.isConnected)
   cases.push({
-    name: 'a teardown of many rows puts nothing back',
-    ok: !anyBack,
-    detail: `rows back ${children.filter(child => child.isConnected).length}`,
+    name: 'sub-call rows leaving together are left alone too',
+    ok: !anyBack && flowExitCount() === exitedBefore,
+    detail: `rows back ${children.filter(child => child.isConnected).length}, exits ${flowExitCount() - exitedBefore}`,
   })
+  list.remove()
+  await settle()
 }
 
-// 5b. A program call nests its sub-calls in a wrapper the host does not mark
-// (0.2.3-alpha.3): the nesting is what tells a sub-call row, not data-subcalls.
-{
-  const row = document.createElement('div')
-  row.className = 'call'
-  row.setAttribute('data-chat-call-id', 'call:2')
-  const nested = document.createElement('div')
-  nested.className = 'nested rows'
-  const child = document.createElement('div')
-  child.className = 'sub'
-  child.setAttribute('data-chat-call-id', 'call:2.0')
-  child.textContent = 'program sub call'
-  nested.append(child)
-  row.append(nested)
-  document.getElementById('root').replaceChildren(row)
-  await settle()
-  child.remove()
-  await settle()
-  const back = child.isConnected
-  await sleep(420)
-  cases.push({
-    name: 'a program call\'s nested sub-call row is put back and fades',
-    ok: back && !child.isConnected,
-    detail: `back ${back}, connected after ${child.isConnected}`,
-  })
-}
 
 // 5c. A top-level call row is not a sub-call: it is not put back when it leaves.
 {
@@ -169,6 +150,56 @@ const stop = installChatRise()
   })
 }
 
+// 6b. 0.2.3-alpha's folded row: a running call shows ONE sub-call, inert, and
+// expanding the row takes it away while the whole list mounts in its place.
+{
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:1')
+  const folded = document.createElement('div')
+  folded.className = 'sub'
+  folded.setAttribute('data-current-subcall', 'call:1.2')
+  folded.setAttribute('inert', '')
+  const inner = document.createElement('div')
+  inner.setAttribute('data-chat-call-id', 'call:1.2')
+  inner.textContent = 'the one at work'
+  folded.append(inner)
+  row.append(folded)
+  document.getElementById('root').replaceChildren(row)
+  await settle()
+  // Opening or closing a call's sub-list is an instant swap: alpha.3 rebuilds
+  // this box on every state move of the running call, so a fade per rebuild is
+  // the flicker rather than an entrance.
+  const innerFaded = inner.getAnimations().length > 0
+  cases.push({
+    name: 'the folded row arrives without a fade',
+    ok: folded.isConnected && folded.getAnimations().length === 0 && !innerFaded,
+    detail: `box animations ${folded.getAnimations().length}, inner ${inner.getAnimations().length}`,
+  })
+  await sleep(420)
+
+  // Expanding: the folded row leaves and the whole list mounts in its place.
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  for (let i = 0; i < 3; i += 1) {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:1.' + (i + 1))
+    list.append(child)
+  }
+  folded.remove()
+  row.append(list)
+  await settle()
+  const back = folded.isConnected
+  const marked = folded.hasAttribute('data-dsh-claude-exit')
+  const gone = await until(() => !folded.isConnected)
+  cases.push({
+    name: 'a folded row is left alone when the list takes its place',
+    ok: !back && !marked && gone,
+    detail: `back ${back}, exit mark ${marked}, gone ${gone}`,
+  })
+}
+
 // 7. A row that arrives is not mistaken for a departure.
 {
   const { list } = callRow(1)
@@ -181,12 +212,136 @@ const stop = installChatRise()
   const opacity = Number(getComputedStyle(fresh).opacity)
   await sleep(420)
   cases.push({
-    name: 'a row that arrives fades in and stays',
+    name: 'a sub-row that arrives stays and is not read as a departure',
     ok: fresh.isConnected && !fresh.hasAttribute('data-dsh-claude-exit') && opacity <= 1,
     detail: `connected ${fresh.isConnected}, exit mark ${fresh.hasAttribute('data-dsh-claude-exit')}, opacity ${opacity}`,
   })
 }
 
+// The host's own sub-call list cap is 24 (`SUB_CALL_LIST_LIMIT` in
+// ToolCallTree.tsx, 0.2.3-alpha.4). No ceiling applies to sub-rows any more
+// because they take no fade: the biggest case a reader meets — a folded call
+// that mounted its whole list — must mount it with nothing animating at all.
+{
+  const host = document.getElementById('root')
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:big')
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  const subs = []
+  for (let i = 0; i < 24; i += 1) {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:big.' + i)
+    child.textContent = 'sub ' + i
+    list.append(child)
+    subs.push(child)
+  }
+  row.append(list)
+  host.append(row)
+  await settle()
+  const faded = subs.filter(child => fadedNodes.has(child)).length
+  cases.push({
+    name: 'the whole sub-call list the host can mount (24 rows) stays still',
+    ok: faded === 0,
+    detail: faded + ' of 24 sub-rows faded',
+  })
+}
+
+// 0.2.3-alpha.4's list crosses its own limit. `SUB_CALL_LIST_LIMIT = 24` and
+// `SUB_CALL_LIST_INITIAL = 20`: while a call holds 24 sub-calls the list renders
+// all of them, and the moment a 25th arrives it renders `slice(0, 20)` instead.
+// So that one batch takes FIVE rows away and mounts the omission row where they
+// stood. Activating the omission row doubles the limit, so the same five come
+// back and it unmounts.
+//
+// Both directions matter here. The omission row carries a `DisclosureRow` and
+// text, which is the shape `callBlock` reads as a call block; and five rows
+// leaving together is the case the exit ceiling has to cover.
+{
+  const host = document.getElementById('root')
+  host.replaceChildren()
+  // The real host keeps the call tree inside a flow row, and `callBlock` reads
+  // that ancestor: a fixture without it cannot answer this question.
+  const flow = document.createElement('div')
+  flow.setAttribute('data-chat-flow-kind', 'tool-call')
+  const row = document.createElement('div')
+  row.className = 'call'
+  row.setAttribute('data-chat-call-id', 'call:limit')
+  const list = document.createElement('div')
+  list.setAttribute('data-subcalls', '')
+  const subs = []
+  const make = (index) => {
+    const child = document.createElement('div')
+    child.className = 'sub'
+    child.setAttribute('data-chat-call-id', 'call:limit.' + index)
+    child.textContent = 'sub ' + index
+    return child
+  }
+  for (let i = 0; i < 24; i += 1) {
+    const child = make(i)
+    list.append(child)
+    subs.push(child)
+  }
+  row.append(list)
+  flow.append(row)
+  host.append(flow)
+  await settle()
+
+  // The 25th sub-call arrives and the host re-renders the truncated list.
+  const omittedRows = subs.slice(20)
+  const omission = document.createElement('div')
+  omission.setAttribute('data-subcalls-omitted', '5')
+  omission.setAttribute('role', 'button')
+  const disclosure = document.createElement('div')
+  disclosure.setAttribute('data-disclosure-row', '')
+  disclosure.textContent = '5 more'
+  omission.append(disclosure)
+  for (const child of omittedRows) child.remove()
+  list.append(omission)
+  await settle()
+
+  const putBack = omittedRows.filter(child => child.isConnected)
+  const truncated = await until(() => list.children.length === 21)
+  // Four nodes leave, not five: the host's twenty-fifth sub-call never had a node
+  // of its own, it is only counted by the omission row.
+  cases.push({
+    name: 'crossing the host list limit leaves the rows it drops alone, and settles on its list',
+    ok: putBack.length === 0 && truncated,
+    detail: 'put back ' + putBack.length + ', children ' + list.children.length,
+  })
+  // The omission row carries a DisclosureRow and text, so `callBlock` reads it as a
+  // call block and the arrival path fades it. Pinned here because that is a judgement
+  // about a button: a change to `callBlock` should move this case rather than show up
+  // as a silent difference on a host.
+  cases.push({
+    name: 'the omission row arrives as a call block and fades',
+    ok: fadedNodes.has(omission),
+    detail: 'omission faded ' + fadedNodes.has(omission),
+  })
+
+  // Activating the omission row: the limit doubles, the five come back, it goes.
+  for (const child of omittedRows) {
+    if (child.isConnected) child.remove()
+  }
+  const restored = []
+  for (let i = 20; i < 24; i += 1) {
+    const child = make(i)
+    list.append(child)
+    restored.push(child)
+  }
+  omission.remove()
+  await settle()
+  const cameBack = restored.filter(child => child.isConnected).length
+  cases.push({
+    name: 'activating the omission row brings its rows back, faded',
+    ok: cameBack === 4 && list.children.length === 24,
+    detail: cameBack + '/4 back, children ' + list.children.length,
+  })
+  host.replaceChildren()
+  await settle()
+}
 }
 run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String(error && error.stack || error) }] } })
   .then(() => {

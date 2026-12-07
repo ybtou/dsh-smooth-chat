@@ -51,6 +51,10 @@ export const FOLLOW_THRESHOLD_PX = 25
 export const CHAT_RUNNING_SELECTOR = '[data-chat-running]'
 /** The composer area: a pointer or key inside it is the reader typing, not taking the scroll over. */
 export const COMPOSER_SELECTOR = '[data-composer-seat]'
+/** The card the input sits in; the send flight lifts a copy of the whole card. */
+export const COMPOSER_CARD_SELECTOR = '[data-composer-card]'
+/** The draft's own scroll area inside that card. */
+export const COMPOSER_SCROLL_SELECTOR = '[data-input-scroll]'
 /** The composer's editable surface (contenteditable); the caret motion is drawn for it. */
 export const COMPOSER_INPUT_SELECTOR = '[data-composer-input]'
 /**
@@ -66,6 +70,11 @@ export const COMPOSER_TEXTAREA_SELECTOR = '[data-composer-seat] textarea'
 export const COMPOSER_COMPOSING_ATTRIBUTE = 'data-composer-composing'
 /** The echo bubble the host mounts the moment a submission goes through. */
 export const SUBMISSION_ECHO_SELECTOR = '[data-submission-echo]'
+/**
+ * The bubble the host draws around a reader's message, marked on the bubble
+ * itself: the reader's own message is told from the answer's without its text.
+ */
+export const MESSAGE_BUBBLE_SELECTOR = '[data-message-bubble]'
 /**
  * The key of the chat node a flow row renders, the same key the loaded
  * timeline's node carries: how a row is matched to its node.
@@ -118,10 +127,27 @@ export const SUBCALLS_SELECTOR = '[data-subcalls]'
 export const TURN_PROCESS_ANSWER_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="${ASSISTANT_STEP_KIND}"]:not([${TURN_PROCESS_MEMBER_ATTRIBUTE}])`
 /** Which part of an assistant step a row holds: the host splits a step into its thinking and its output. */
 export const CHAT_GROUP_PART_ATTRIBUTE = 'data-chat-group-part'
+/** The part that carries the model's thinking rather than its answer. */
+export const CHAT_GROUP_PART_REASONING = 'reasoning'
+/**
+ * The answer's own row: an assistant step that is not the reasoning part.
+ * A live turn counts its answer into the process too, so the answer is named by
+ * the part that is not the reasoning one — the row the reader reads.
+ */
+export const CHAT_ANSWER_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="${ASSISTANT_STEP_KIND}"]:not([${CHAT_GROUP_PART_ATTRIBUTE}="${CHAT_GROUP_PART_REASONING}"])`
+
+/** The flow rows the reader's own words land in: a sent message, and the echo of one being sent. */
+export const CHAT_READER_MESSAGE_ROW_SELECTOR = `[${FLOW_KIND_ATTRIBUTE}="user"], ${SUBMISSION_ECHO_SELECTOR}`
 /** A process group's header control. */
 export const PROCESS_ACTIVITY_SELECTOR = 'button[data-process-activity]'
 /** A fold: the host's DisclosureRow, and every other control that opens and closes something. */
 export const DISCLOSURE_ROW_SELECTOR = '[data-disclosure-row]'
+/**
+ * A DisclosureRow that has a body to open; a row without one draws no chevron.
+ * From 0.2.3-alpha.4 the host renders open DisclosureRows that are not expandable
+ * (a Verbose-mode program call), so a press on one must not start a roll.
+ */
+export const DISCLOSURE_EXPANDABLE_SELECTOR = '[data-expandable="true"]'
 /** Optional DisclosureRow wrapper; when present, the body is its sibling rather than the row's. */
 export const DISCLOSURE_HEADER_SELECTOR = '[data-disclosure-header]'
 /**
@@ -146,3 +172,29 @@ export const SIDEBAR_SLOT_SELECTOR = '[data-slot="sidebar"]'
 export const DARK_THEME_ATTRIBUTE = 'data-ds-dark-theme'
 /** Every untagged stylesheet in `<head>`: the host's claim sweep would otherwise take a sibling's. */
 export const UNTAGGED_SHEET_SELECTOR = 'style:not([data-plugin])'
+
+/** The flow kind a tool call row carries; a process group counts these as calls. */
+export const TOOL_CALL_KIND = 'tool-call'
+
+/** The header copies a summary stands in for: every direct child not hidden from assistive tech. */
+export const PROCESS_HEADER_LABEL_SELECTOR = ':scope > :not([aria-hidden="true"])'
+
+/** How the host's loader tags a sheet it injected: the owning package, and the sheet's path in it. */
+export const PLUGIN_SHEET_OWNER_ATTRIBUTE = 'data-plugin'
+export const PLUGIN_SHEET_PATH_ATTRIBUTE = 'data-plugin-css'
+export const PLUGIN_STYLE_PATH_ATTRIBUTE = 'data-path'
+export const PLUGIN_SHEET_SELECTOR = 'style[data-plugin]'
+
+/** The flow's own slot and the node seat each flow child holds. */
+export const CHAT_FLOW_SLOT_SELECTOR = '[data-slot="conversation.chat.flow"]'
+export const CHAT_NODE_SELECTOR = '[data-slot="conversation.chat.node"]'
+/** One mounted flow child, by the key the host gives it. */
+export const FLOW_BLOCK_SELECTOR = '[data-chat-flow-key]'
+/** A batch of steering messages the host admits under one claim. */
+export const CHAT_STEERING_BATCH_SELECTOR = '[data-chat-steering-batch]'
+/** An opening input that is still waiting to be admitted. */
+export const PENDING_STEERING_SELECTOR = '[data-pending-steering]'
+/** The flow kind a turn's process group row carries. */
+export const TURN_PROCESS_ROW_KIND = 'turn-process'
+/** The group part an assistant step carries when it is the answer rather than reasoning. */
+export const CHAT_GROUP_PART_RESPONSE = 'response'

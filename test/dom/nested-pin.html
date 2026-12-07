@@ -1,0 +1,116 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>nested pin: a capped table absorbing height must not move a pinned transcript</title>
+<style>
+  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; }
+  /* The transcript: the reader is pinned at its end while the answer streams. */
+  #transcript { height: 500px; overflow-y: auto; border: 1px solid #888; position: relative; }
+  #stream { padding: 8px; }
+  /* The cap the plugin applies to a streaming table: the same rule, same value. */
+  #stream div:has(> table) { max-height: 200px; overflow-y: auto; overscroll-behavior-y: contain; }
+  td { height: 24px; border-bottom: 1px solid #ccc; }
+  .para { height: 20px; background: #eee; margin: 8px 0; }
+</style>
+<div id="transcript"><div id="stream" data-streaming></div></div>
+<script src="./nested-pin.js"></script>
+<script>
+const transcript = document.getElementById("transcript")
+const stream = document.getElementById("stream")
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const cases = []
+
+/** Fill the transcript so it scrolls, the way a long answer does. */
+function fill(count) {
+  for (let i = 0; i < count; i += 1) {
+    const p = document.createElement("div")
+    p.className = "para"
+    p.textContent = "段落 " + i
+    stream.append(p)
+  }
+}
+
+/** Pin the transcript at its end, as the follow engine does on every growth. */
+function pin() { transcript.scrollTop = transcript.scrollHeight }
+
+/** How far the transcript sits from its own end. */
+function gap() { return transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight }
+
+/** One commit that mounts a whole markdown table: the host replaces a paragraph with it. */
+function mountTable(rows) {
+  const wrap = document.createElement("div")
+  const table = document.createElement("table")
+  const body = document.createElement("tbody")
+  for (let i = 0; i < rows; i += 1) {
+    const tr = document.createElement("tr")
+    const td = document.createElement("td")
+    td.textContent = "第 " + i + " 行，说明这一项为什么是这个数值"
+    tr.append(td)
+    body.append(tr)
+  }
+  table.append(body)
+  wrap.append(table)
+  stream.append(wrap)
+  return wrap
+}
+
+const run = async () => {
+  fill(60)
+  await frame()
+  pin()
+  await frame()
+  cases.push({ name: "the transcript scrolls", ok: transcript.scrollHeight > transcript.clientHeight + 1, detail: `${transcript.scrollHeight} against ${transcript.clientHeight}` })
+
+  // A twenty-row table arriving in one commit, with the reader pinned.
+  const before = transcript.scrollTop
+  const belowBefore = transcript.scrollHeight
+  const wrap = mountTable(20)
+  const grew = transcript.scrollHeight - belowBefore
+  await frame()
+  const moved = transcript.scrollTop - before
+  cases.push({
+    name: "the capped table moves the transcript by its cap, not its full height",
+    ok: grew > 0 && grew <= 210,
+    detail: `the transcript grew ${grew}px for twenty rows`,
+  })
+  // The measured fact this fixture exists for: the browser does not keep a pinned
+  // transcript at its end when an inner scroll box absorbs the growth. Scroll
+  // anchoring covers the transcript's own content; a capped table is not that.
+  cases.push({
+    name: "the browser leaves the transcript short of its end by itself",
+    ok: gap() > 100 && Math.abs(moved) <= 2,
+    detail: `after a 200px arrival the transcript sits ${gap().toFixed(0)}px from its end and moved ${moved.toFixed(0)}px on its own`,
+  })
+  // Which is why the follow engine writes the end. One write closes it.
+  pin()
+  await frame()
+  cases.push({
+    name: "one write of the end is enough to hold the pin",
+    ok: gap() <= 24,
+    detail: `after the write the transcript sits ${gap().toFixed(0)}px from its end`
+  })
+
+  // Rows arriving into the capped box after the cap: the transcript must not move at all.
+  const held = transcript.scrollTop
+  for (let i = 0; i < 12; i += 1) {
+    const tr = document.createElement("tr")
+    const td = document.createElement("td")
+    td.textContent = "后加的第 " + i + " 行"
+    tr.append(td)
+    wrap.querySelector("tbody").append(tr)
+    await frame()
+  }
+  // Whatever the browser did, the follow engine writes the end on every growth.
+  pin()
+  await frame()
+  cases.push({
+    name: "rows past the cap go into the box and stop moving the transcript",
+    ok: Math.abs(transcript.scrollTop - held) <= 24 && gap() <= 24,
+    detail: `the transcript moved ${(transcript.scrollTop - held).toFixed(0)}px while twelve rows went into the box, the box ${(wrap.querySelector("tbody").children.length - 20)} rows longer`,
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

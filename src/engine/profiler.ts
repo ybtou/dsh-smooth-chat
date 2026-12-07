@@ -23,11 +23,6 @@ export const profileSink: ProfileSink = {
   paint: (ms) => { for (const pane of PANES) pane.paint(ms) },
 }
 
-/** The subscription shapes a page may see, for the bus to name its callbacks. */
-export function subscriptionShape(options: { childList?: boolean, characterData?: boolean, attributes?: boolean, attributeFilter?: string[] }): string {
-  return [options.childList ? 'c' : '', options.characterData ? 'd' : '', options.attributes ? 'a' : '', ...(options.attributeFilter ?? [])].join(' ').trim() || '(none)'
-}
-
 const WINDOW_MS = 10000
 
 /** Mount the panel; @returns its teardown. */
@@ -77,6 +72,31 @@ export function installProfiler(_ctx: HostContext): () => void {
     lines.push('frames ' + sorted.length + '  gap p50 ' + q(0.5).toFixed(1) + '  p95 ' + q(0.95).toFixed(1) + '  p99 ' + q(0.99).toFixed(1) + '  max ' + (sorted[sorted.length - 1] ?? 0).toFixed(1) + ' ms')
     lines.push('frames >50ms ' + gaps.filter((g) => g.ms > 50).length + '  >100ms ' + gaps.filter((g) => g.ms > 100).length + '   longtasks ' + longTasks.length + ' (' + longTasks.reduce((a, g) => a + g.ms, 0).toFixed(0) + ' ms, max ' + (longTasks.reduce((a, g) => Math.max(a, g.ms), 0)).toFixed(0) + ')')
     lines.push('reveal paint ' + paintCalls + ' calls  ' + paintTotal.toFixed(0) + ' ms  max ' + paintMax.toFixed(1))
+    // The engine's own tallies. A paint of a millisecond and a scan of ten is a
+    // different fault from the other way round, and neither shows in the frame
+    // numbers: a page can keep 60 Hz and still feel like it stutters if the work
+    // lands in one task per batch.
+    const reveal = (globalThis as { __dshSmoothChatReveal?: { batches: number, skips: Record<string, number>, stats?: { scanMs: number, maxScanMs: number, chars: number, maxBatch: number, maxGapMs: number, gapsOver50: number } } }).__dshSmoothChatReveal
+    if (reveal !== undefined) {
+      const stats = reveal.stats
+      lines.push('reveal batches ' + reveal.batches
+        + (stats === undefined ? '' : '  scan ' + stats.scanMs.toFixed(0) + ' ms  max ' + stats.maxScanMs.toFixed(1) + '  chars ' + stats.chars + '  max batch ' + stats.maxBatch
+          + '  gap max ' + stats.maxGapMs.toFixed(0) + ' ms (' + stats.gapsOver50 + ' over 50)'))
+      const skips = Object.entries(reveal.skips).filter(([, count]) => count > 0)
+      if (skips.length > 0) lines.push('reveal skips ' + skips.map(([why, count]) => why + ' ' + count).join('  '))
+    }
+    const follow = (globalThis as { __dshSmoothChatFollow?: { reports: number, movedMax: number, movedSum: number, slides: number, refused: Record<string, number> } }).__dshSmoothChatFollow
+    if (follow !== undefined) {
+      lines.push('follow reports ' + follow.reports + '  slides ' + follow.slides + '  moved max ' + follow.movedMax.toFixed(0) + '  sum ' + follow.movedSum.toFixed(0))
+      const refused = Object.entries(follow.refused).filter(([, count]) => count > 0)
+      if (refused.length > 0) lines.push('follow refused ' + refused.map(([why, count]) => why + ' ' + count).join('  '))
+    }
+    const rise = (globalThis as { __dshSmoothChatRise?: { arrived: number, departed: number, faded: number, exited: number, skipped: Record<string, number> } }).__dshSmoothChatRise
+    if (rise !== undefined) {
+      lines.push('rise arrived ' + rise.arrived + '  departed ' + rise.departed + '  faded ' + rise.faded + '  exited ' + rise.exited)
+      const skipped = Object.entries(rise.skipped).filter(([, count]) => count > 0)
+      if (skipped.length > 0) lines.push('rise skipped ' + skipped.map(([why, count]) => why + ' ' + count).join('  '))
+    }
     lines.push('callbacks (shape: calls / total / max):')
     for (const [shape, b] of [...callbacks.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 12)) lines.push('  ' + shape + ': ' + b.calls + ' / ' + b.total.toFixed(0) + ' / ' + b.max.toFixed(1))
     el.textContent = lines.join('\n')

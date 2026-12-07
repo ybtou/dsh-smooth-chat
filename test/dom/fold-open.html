@@ -132,6 +132,74 @@ async function run() {
     cases.push({ name: 'a cancelled wait never opens', ok: opens === 0, detail: `opened ${opens} times` })
   }
 
+
+// The fold control a press works (ports the 0.2.3-alpha.4 shape).
+{
+  const { foldControlAt, foldExpandedBody } = window.Verify
+  const root = document.getElementById('root')
+  const build = (rowAttrs, withToggle) => {
+    const family = document.createElement('div')
+    const wrapper = document.createElement('div')
+    wrapper.setAttribute('data-disclosure-header', '')
+    const row = document.createElement('div')
+    row.setAttribute('data-disclosure-row', '')
+    for (const name of Object.keys(rowAttrs)) row.setAttribute(name, rowAttrs[name])
+    const label = document.createElement('span')
+    label.textContent = 'header words'
+    row.append(label)
+    let toggle = null
+    if (withToggle) {
+      toggle = document.createElement('button')
+      toggle.setAttribute('aria-expanded', 'true')
+      toggle.textContent = 'chevron'
+      row.prepend(toggle)
+    }
+    wrapper.append(row)
+    const body = document.createElement('div')
+    body.textContent = 'body words'
+    family.append(wrapper, body)
+    root.replaceChildren(family)
+    return { row, toggle, body, label }
+  }
+
+  // 1. An expandable row is its own control, from anywhere inside it.
+  {
+    const { row, label, body } = build({ 'data-expandable': 'true' }, false)
+    const control = foldControlAt(label)
+    cases.push({
+      name: 'an expandable disclosure row is its own fold control',
+      ok: control === row && foldExpandedBody(control) === body,
+      detail: 'control is row: ' + String(control === row) + ', body found: ' + String(foldExpandedBody(control) === body),
+    })
+  }
+
+  // 2. A row that is not its own control hands the press to the button inside it.
+  //    A press on the row's own words is the row text, not the control: the host
+  //    sets `expandOnRowClick: false` for exactly that, so only the button folds.
+  {
+    const { toggle, label, body } = build({}, true)
+    const viaToggle = foldControlAt(toggle)
+    const viaLabel = foldControlAt(label)
+    cases.push({
+      name: 'a row without its own control folds from its leading button, not from its words',
+      ok: viaToggle === toggle && viaLabel === null && foldExpandedBody(toggle) === body,
+      detail: 'via toggle: ' + String(viaToggle === toggle) + ', via words: ' + String(viaLabel === null) + ', body found: ' + String(foldExpandedBody(toggle) === body),
+    })
+  }
+
+  // 3. From 0.2.3-alpha.4 an open DisclosureRow can carry no body at all (a
+  //    Verbose-mode program call). A press on it rolls nothing.
+  {
+    const { label } = build({}, false)
+    const control = foldControlAt(label)
+    cases.push({
+      name: 'a disclosure row with no body to open is not a fold control',
+      ok: control === null,
+      detail: 'control is null: ' + String(control === null),
+    })
+  }
+}
+
   const failed = cases.filter(item => !item.ok).length
   window.__result = { total: cases.length, failed, cases }
 }

@@ -2,6 +2,62 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.21-ci — 2026-12-07 (branch `ci`)
+
+### 换成上游的 bus：`batch-select` + `match-plan` 原样落地
+
+上一轮量出「上游机制更优、但只赢 77µs」，因此没有采纳。用户的判据不是运行时而是**维护**：与上游同形，以后上游的改动才能直接对。这个判据成立，采纳。
+
+### 为什么能原样落地
+
+三件事查实之后才动手：
+
+1. **导出面重合**。上游 `bus.ts` 的导出是本仓的超集——`subscribeMutations`、`batchAdditions`、`observeMatches`/`MatchList`、`observeMarker`、`observeSize`/`observeSizeGroup`/`SizeGroup` 全都在，只多出 `addedGroupsOf`/`forEachAddedMatch`/`hasAddedMatch`/`AddedGroups` 四个 helper。**特性代码一行没动。**
+2. **没有深引用**。全仓 `from '…engine/bus/'` 零命中，所有特性都走桶。
+3. **相对导入原样成立**。`match-plan.ts` 零导入；`batch-select.ts` 只导入 `./skin`；`size-bus.ts` 零导入。本仓的 `skin.ts`、`size-bus.ts` 就在 `src/engine/`，所以上游的 `./skin`、`./size-bus` 不用改。
+
+于是这次移植是**文件级替换，零逻辑改动**：
+
+```
+src/engine/batch-select.ts   新增  247 行
+src/engine/match-plan.ts     新增  501 行
+src/engine/bus.ts            重写  664 行（原 19 行桶 + bus/ 七个文件 711 行）
+src/engine/size-bus.ts       对齐    129 行（原 131，只差两行注释）
+src/engine/bus/              删除  七个文件
+```
+
+### 一处顺带的死代码
+
+`profiler.ts` 的 `subscriptionShape` 只有旧的 `bus/dispatch.ts` 用，随替换一起变死，按 §4 删除。
+
+### 量到的（`test/dom/bus-cost.html`，各跑三次）
+
+| 路径 | 替换前 | 替换后 |
+| --- | --- | --- |
+| 流式批次（10 个选择器） | 20.0µs / 15.7µs | **8.7 / 9.3 / 14.3µs** |
+| 切会话（10 个选择器） | 140µs / 170µs | 190 / 193 / 213µs |
+| 切会话（1 个选择器） | 70µs / 93µs | 103 / 107 / 110µs |
+| 倍率 | 2.00× / 1.83× | **1.75× / 1.81× / 1.99×** |
+
+两句话：
+
+- **流式路径真的快了**：十个选择器从一个订阅一个降到共享一个，20µs → 9–14µs。
+- **移除路径的倍率没变**（1.8–2.0×）。这是对的——修剪本来就是每个 registry 各做一次，合并订阅改变不了它。绝对数变大是机器状态差异（同轮的「一个选择器」基线也从 70–93µs 涨到 103–110µs）。
+
+### 代价
+
+`lib/client.js` 312822 → **333177** bytes（+20355，**+6.5%**）。
+
+引擎侧 730 行 → 1412 行。多出来的不是冗余，是上游多做的事：合并选择器编译、属性路由、marker 的 attributeFilter 联动、`pruneRemoved` 的 connected/all 二分。
+
+### 判断变了，理由要写清
+
+上一轮我按「运行时收益 / 代码行数」判为不划算。那个算术没变——77µs 仍然是 0.46% 的一帧。变的是判据：**与上游同形的维护价值，抵得过 20KB 和 682 行**。这条写在这里，是为了下次再遇到同类取舍时，知道当时的权衡点在哪。
+
+### 规模与验证
+
+lib/client.js 312822 → **333177** bytes；typecheck 通过；npm test **47/47**；npm run test:dom **109/109**（含 bus-defer 3 条、bus-cost 3 条基准）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.20-ci — 2026-12-07 (branch `ci`)
 
 ### 上游 bus 重写值不值得照搬：量出来的答案

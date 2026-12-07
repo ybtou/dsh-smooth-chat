@@ -23,11 +23,6 @@ export const profileSink: ProfileSink = {
   paint: (ms) => { for (const pane of PANES) pane.paint(ms) },
 }
 
-/** The subscription shapes a page may see, for the bus to name its callbacks. */
-export function subscriptionShape(options: { childList?: boolean, characterData?: boolean, attributes?: boolean, attributeFilter?: string[] }): string {
-  return [options.childList ? 'c' : '', options.characterData ? 'd' : '', options.attributes ? 'a' : '', ...(options.attributeFilter ?? [])].join(' ').trim() || '(none)'
-}
-
 const WINDOW_MS = 10000
 
 /** Mount the panel; @returns its teardown. */

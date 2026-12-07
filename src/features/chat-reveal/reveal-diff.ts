@@ -9,6 +9,7 @@ import {
   CHAT_REVEAL_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
   CHAT_REVEAL_SNAPSHOT_GRACE_MS,
+  CHAT_REVEAL_STEPS,
 } from './reveal-params'
 import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
 import { revealStagger } from './reveal-stagger'
@@ -151,9 +152,6 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
         }
       }
       state.textSnapshots.set(container, { length, entries })
-      // The index is current, so the next batch diffs from here; this one just
-      // has nothing to fade.
-      if (overloaded) continue
 
       // The first sight of this container. One that was on the page when the
       // engine installed is history; one that appears already long (a session
@@ -333,24 +331,34 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // before it, which is what a per-batch clock broke: the later batch
       // started at now, ahead of the earlier batch's still-staggered tail.
       const batchCount = createdRuns.length - batchStart
-    state.stats.chars += batchCount
-    if (batchCount > state.stats.maxBatch) state.stats.maxBatch = batchCount
-      const step = revealStagger(batchCount, CHAT_REVEAL_MS)
+      state.stats.chars += batchCount
+      if (batchCount > state.stats.maxBatch) state.stats.maxBatch = batchCount
+      const stepMs = CHAT_REVEAL_MS / CHAT_REVEAL_STEPS
       // A character may wait at most one fade before its own fade starts: past
       // that the backlog is dropped rather than queued, since text sitting
-      // faint while the stream runs ahead of it reads as a stuck answer. The
-      // cap closes the queue instead of resetting the clock — a reset would put
-      // the arriving batch ahead of the one still fading, the inversion this
-      // clock exists to prevent.
+      // faint while the stream runs ahead of it reads as a stuck answer.
+      //
+      // The wait is closed by compressing the batch into the room that is left,
+      // not by clamping its tail to the deadline. Clamping gave every character
+      // past the deadline the same birth, so a batch arriving while the previous
+      // fade still ran lit up as one block — the shape a table has, its rows
+      // landing faster than a fade lasts. Compressing keeps the characters a
+      // step apart, and the clock falls back to now on the next batch.
       const latest = now + CHAT_REVEAL_MS
-      let start = Math.max(now, state.cursor)
+      const start = Math.max(now, state.cursor)
+      const room = Math.max(0, latest - start)
+      const step = Math.min(
+        revealStagger(batchCount, CHAT_REVEAL_MS, stepMs),
+        room / Math.max(1, batchCount - 1),
+      )
+      let cursor = start
       for (let slot = batchStart; slot < createdRuns.length; slot += 1) {
         const run = createdRuns[slot]
         if (run === undefined) continue
-        run.bornAt = Math.min(start, latest)
-        start += step
+        run.bornAt = cursor
+        cursor += step
       }
-      state.cursor = Math.min(start, latest)
+      state.cursor = cursor
     }
     if (createdRuns.length === 0) return
     // A new character has to carry the faintest step within the same frame.

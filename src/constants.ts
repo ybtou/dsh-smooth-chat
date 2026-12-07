@@ -50,7 +50,16 @@ export const FOLLOW_HOLD_ATTR = 'data-dsh-claude-follow-hold'
 /** The reveal's marks and the numbers its highlight steps are cut from. */
 export const CHAT_REVEAL_ATTR = 'data-dsh-claude-chat-reveal'
 export const CHAT_REVEAL_RUN_ATTR = 'data-dsh-claude-reveal-run'
-export const CHAT_REVEAL_STEPS = 8
+/**
+ * How many opacity steps one fade is drawn in.
+ *
+ * One step per frame at 60 Hz: the fade is 240 ms, so a step is 15 ms. Fewer
+ * than that makes the sweep jump — at 8 steps each one is a 12.5% opacity
+ * jump held for two frames, which reads as the text stuttering into place
+ * rather than fading. More than that draws steps the screen cannot show, and
+ * every step is a `::highlight` rebuilt each frame.
+ */
+export const CHAT_REVEAL_STEPS = 16
 export const CHAT_REVEAL_MIN_OPACITY = 0
 export const CHAT_REVEAL_ALPHA_CURVE = 2
 export const CHAT_REVEAL_HIGHLIGHT_PREFIX = 'dsh-claude-tok-'

@@ -4,18 +4,23 @@
  * a fade as short as an entrance's would end before the next character arrives.
  */
 
-/** Stagger scales with the fade duration (D9). */
-const STEP_DIVISOR = 50
-/** Bounds keep the sweep visible without delaying trailing characters. */
-const MIN_STEP_MS = 1
-const MAX_STEP_MS = 8
-
 /**
- * The gap between two neighbouring characters of one batch, given the fade length
- * they run on: the whole batch spreads over no more than one fade, so inserting
- * several hundred characters does not make the tail wait seconds.
+ * The gap between two neighbouring characters of one batch.
+ *
+ * Two characters born inside one step share that step's opacity, so they light
+ * up together: a gap below the step width makes a batch arrive in clumps
+ * however many steps the fade is drawn in. The ceiling is therefore one step,
+ * and the batch spreads no further than one fade.
+ *
+ * @param batchCount - characters in this batch.
+ * @param fadeMs - how long one fade runs.
+ * @param stepMs - how long one step of that fade is held.
  */
-export function revealStagger(batchCount: number, fadeMs: number) {
-  const limit = Math.min(MAX_STEP_MS, Math.max(MIN_STEP_MS, fadeMs / STEP_DIVISOR))
-  return batchCount <= 1 ? 0 : Math.min(limit, fadeMs / (batchCount - 1))
+export function revealStagger(batchCount: number, fadeMs: number, stepMs: number) {
+  if (batchCount <= 1) return 0
+  // Evenly over one fade, but never wider than one step: a two-character batch
+  // would otherwise put its second character a whole fade later. There is no
+  // floor: a floor above the even share pushes a large batch past one fade,
+  // and the tail then waits longer than the characters ahead of it are fading.
+  return Math.min(fadeMs / (batchCount - 1), stepMs)
 }

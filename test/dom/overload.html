@@ -75,6 +75,28 @@ const run = async () => {
     })
   }
 
+  // 2b. An overloaded batch that CAN carry its index forward keeps its fade.
+  //     This is the shape a markdown table has: a row lands as many records at
+  //     once, but the text only grew at the tail. Skipping the fade here made
+  //     every table appear as a solid block while the paragraphs around it
+  //     faded — the block-by-block answer a reader reports.
+  {
+    const node = document.getElementById('host').firstElementChild
+    await sleep(30)
+    scan(null)
+    painted = []
+    // The same text node grows: the index extends instead of being rebuilt.
+    const tail = node.firstChild
+    tail.data += '表'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: tail }]]]), true)
+    cases.push({
+      name: 'an overloaded batch that grew the tail keeps its fade',
+      ok: painted.length === 1 && painted[0] > 0,
+      detail: 'painted ' + JSON.stringify(painted),
+    })
+  }
+
   // 3. ...and the batch after it still knows where the text stood: the index
   // was carried forward, so the character the overload skipped is not faked
   // into the fade, and the next one is painted from the right place.

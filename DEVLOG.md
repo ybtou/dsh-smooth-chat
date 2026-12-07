@@ -2,6 +2,91 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.19-ci — 2026-12-07 (branch `ci`)
+
+### 淡入「卡顿」「不逐字」「一块一块」：四处，前两处是同一个根因
+
+用户报告：字是**卡顿着**淡入的、**不是逐字**、带表格时**一块一块**。
+
+### 缺陷 1：8 级台阶，每级 30ms（卡顿 + 不逐字的根因）
+
+`CHAT_REVEAL_STEPS = 8`，淡入时长 240ms。一级 = **30ms ≈ 2 帧**，一共 8 次 12.5% 的不透明度跳跃。
+
+再加上 `CHAT_REVEAL_ALPHA_CURVE = 2`（ease-out）：第一步就从 0 跳到 **23%**。这不是淡入，是 8 次闪。
+
+修：`STEPS = 8 → 16`。判据是**一步不长于一帧**（240/16 = 15ms ≤ 16.7ms），不是「看起来够多」。再多就是画屏幕显示不出的台阶，而每一级都要每帧重建一个 `::highlight`。
+
+这一条同时让 `chat-rise` 的整行入场变平滑——它用的是同一张 `fadeInKeyframes()` 表。
+
+### 缺陷 2：步距上限 8ms，比台阶还窄（不逐字的另一半）
+
+```ts
+const STEP_DIVISOR = 50            // 240/50 = 4.8ms
+const MAX_STEP_MS = 8
+```
+
+相邻两字的出生时刻只差 **4.8ms**，而一级台阶 30ms——**6 个字落在同一级**，它们同时亮。时间上是连续的，空间上仍是块状。
+
+修：上限改成**一级台阶**。`revealStagger` 多收一个 `stepMs`，返回 `min(fadeMs/(n-1), stepMs)`。
+
+顺带删掉 `MIN_STEP_MS = 1`：它让超过 241 字的批次铺开到 499ms，**超过一次淡入**，与「整批不超过一次淡入」的既定意图直接矛盾。测试抓到了这一条。
+
+### 缺陷 3：出生时刻被钳到截止点（一块一块的根因）
+
+```ts
+const latest = now + CHAT_REVEAL_MS
+run.bornAt = Math.min(start, latest)
+```
+
+上一批把 `cursor` 推到 `now + 240`，下一批若在 240ms 内到达，`start` 就已经在 `latest` 上：**这一批剩下的每个字都拿到同一个 `bornAt`**，一起淡入。
+
+表格正是这种形状——它的行落得比一次淡入还快，于是每批都被钳平成一块。
+
+修：**压缩进剩余的时间窗**，而不是把尾巴钳到截止点：
+
+```ts
+const room = Math.max(0, latest - start)
+const step = Math.min(revealStagger(batchCount, CHAT_REVEAL_MS, stepMs), room / Math.max(1, batchCount - 1))
+```
+
+压缩还有一个副作用是好的：`cursor` 再也追不上 `now + 240`，**积压自己就退回去了**——这正是「一个字最多等一次淡入」原本想表达的东西。
+
+### 缺陷 4：过载批次连淡入都跳过（表格整块出现的根因）
+
+```ts
+state.textSnapshots.set(container, { length, entries })
+if (overloaded) continue      // ← 删掉
+```
+
+这一行在**索引已经重建之后**才执行，所以它省下的不是重建，只是创建 run。而代价是：表格的行（每行几十条 mutation record，轻松过 120）**整批不淡入**。
+
+结果就是「段落淡入、表格硬切」交替——用户看到的一块一块。
+
+修：删掉这一行。上面那行 `if (overloaded && reused === null) continue` 保留——那条省的是真正的 O(message) 重建，是它该管的事。
+
+### 反向验证
+
+| 恢复的缺陷 | 报错 |
+| --- | --- |
+| `if (overloaded) continue` | `✖ an overloaded batch that grew the tail keeps its fade — painted []` |
+| `MIN_STEP_MS = 1` | `✖ a batch too large for one step per character still fits one fade` |
+
+### 新增用例
+
+`test/reveal-stagger.test.ts`（4 条，纯模块）：相邻字不窄于一级台阶 / 小批次不铺满整次淡入 / 大批次仍装得下一次淡入 / 零字与单字不产生步距。
+
+`test/reveal-steps.test.ts`（3 条）：**一步不长于一帧** / 样式表每条规则比上一条亮 / 每一级的不透明度都不同（同级合并 = 读者看不见的台阶）。
+
+`test/dom/overload.html` 补 1 条：能续接索引的过载批次保留淡入。
+
+### 量过但没改
+
+`CHAT_REVEAL_OVERLOAD_RECORDS = 120` 对**一次性整体出现**的大表格仍然生效：那条走 `reused === null`，跳过的是重建。表格通常逐行流出来（走续接路径，已修），一次性贴进来的大表格仍会硬切。要改得先量出重建在长回答上的真实代价，这一轮没有量法。
+
+### 规模与验证
+
+lib/client.js 312805 → **312822** bytes（+17：CSS 规则是运行时生成的，包里只多了一个常量）；typecheck 通过；npm test **47/47**（+7）；npm run test:dom **102/102**（+1）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.18-ci — 2026-12-07 (branch `ci`)
 
 ### 跟进上游 `573b1f7`：三项可复用，两项已等价

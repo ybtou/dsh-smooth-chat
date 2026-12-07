@@ -7,6 +7,9 @@ test/dom/*.js
 # 本地调试与采集脚本：只在本机使用，不进仓库
 .debug/
 
+# gh 在没有 $HOME 时会把状态写进当前目录
+/.local/
+
 # 编辑器与系统
 .DS_Store
 Thumbs.db

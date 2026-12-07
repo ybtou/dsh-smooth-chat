@@ -2,6 +2,78 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.20-ci — 2026-12-07 (branch `ci`)
+
+### 上游 bus 重写值不值得照搬：量出来的答案
+
+上游 `573b1f7` 的 bus 重写（`batch-select.ts` 247 行 + `match-plan.ts` 501 行 + `bus.ts` 345/317）没有采纳。这一轮把它**量清楚**，而不是停在判断上。
+
+### 先看已经重合的部分
+
+`batch-select.ts` 做四件事，`selection.ts` 137 行全做了：
+
+| 上游 | 本仓 |
+| --- | --- |
+| `BatchShape` 按批次缓存记录分类 | `batchShapes` WeakMap（`selection.ts:100`） |
+| `containment` 缓存 | `containment` WeakMap（`selection.ts:12`） |
+| `quietTargets` / `quietRecords` 缓存 | `quietVerdicts` WeakMap（`selection.ts:15`） |
+| 「同一批次的过滤结果在 body 订阅者之间共享」 | `bodyChildListSelections`（`selection.ts:82`） |
+
+### 真正的差别只有一个
+
+`match-plan.ts` 把所有选择器**合并成一次 body 遍历**；本仓 `matches.ts` 是**每个选择器一个订阅**。所以差别是 N 倍，问题只在 N 有多大。
+
+全仓 `observeMatches` 的活选择器约 **10 个**（`message-fold` 2、`process-summary` 1、`reasoning-stream` 1、`process-follow` 1、`stream-slide`/`chat-wait` 共享 1、`row-skip` 1、`sodium/flow-items` 1 + 每列 1）。
+
+### 量到的（`test/dom/bus-cost.html`，真 Chromium）
+
+**一、DOM 调用次数：与批次里有多少节点无关。**
+
+```
+one added node: matches 10, querySelectorAll 10 over 10 selectors
+60-block mount: matches 10, querySelectorAll 10, about 2 per selector
+```
+
+60 个块的挂载**仍然只有 10 次 `matches`**——因为 `batchAdditions` 只交出顶层新增根，一个 `replaceChildren` 就是一个根。所以成本是「N 个选择器 × 2 次调用」，不是「N × 节点数」。上游合并成一次遍历能省掉的是那 20 次里的 18 次。
+
+**二、运行时间：流式那条在噪声里，移除那条稳定 2×。**
+
+| 路径 | 10 个选择器 | 1 个选择器 | 差 |
+| --- | --- | --- | --- |
+| 流式批次（新增一个节点） | 20.0µs / 15.7µs | 13.3µs / 15.3µs | 6.7µs / **0.3µs** |
+| 切会话（40 个命中块挂载 + 移除） | 140µs / 170µs | 70µs / 93µs | **70µs / 77µs** |
+
+流式那条两次跑出 6.7µs 和 0.3µs——**低于测量下限**（三拍 `await` 本身约 15µs）。所以不能说「流式每批多花 6.7µs」，只能说**量不出来**。
+
+移除那条稳定在两倍：140/70、170/93。这是真的，也是上游合并遍历真正赢的地方。
+
+### 结论
+
+一帧 16700µs，推迟切片预算 8000µs。
+
+- 流式：**低于测量下限**，即 ≤0.04% 一帧；
+- 切会话：**77µs**，即 **0.46% 一帧、0.96% 一个切片**。
+
+上游的机制确实更优（合并遍历 vs N 个订阅，移除路径上实测 2×），但**量级是 77µs**。用 748 行替换掉 311 行、且那 311 行已经实现了它全部四项缓存的代码，换不回 0.46% 的一帧。
+
+**什么时候该换**：活选择器数量涨到几十个，或某个 registry 需要上 `beforePaint`（那时它会进同步路径，不再吃 8ms 切片）。到那一步也不必照搬 748 行——把 `matches.ts` 的 N 个订阅合并成一个、循环 `matchRegistries` 就够，约 40 行。
+
+### 顺带确认的两件事
+
+**一、推迟机制本仓早就有了，与上游同构。** `dispatch.ts`：`SYNC_BATCH_WEIGHT = 100`、`DISPATCH_BUDGET_MS = 8`、`beforePaint` 免推迟、`setTimeout(..., 0)` 切片——与 `batch-select.ts` 的常量与语义一致。所以 bus 重写**不改变动画的时序**。
+
+**二、表格不是重批次。** 渲染出来的表格是「一个包裹 → 一个 table → 行」，`childElementCount` 只数直接子节点，所以 40 行的表格权重约 2，远不到 100。这反过来说明 `d101e3d` 里删掉 `if (overloaded) continue` 是对症的：表格从来不是被推迟的那个，是被那行自己挡掉的。
+
+### 新增用例
+
+`test/dom/bus-defer.html`（3 条）：小批次两个订阅者都在下一个任务前收到 / 重批次只有 `beforePaint` 在下一个任务前收到、普通的等到下一个任务 / 表格挂载不是重批次。
+
+`test/dom/bus-cost.html`（3 条）：DOM 调用计数两条 + 时间两条（带预算：单批 <200µs、挂载+移除一轮 <2000µs，超了就是回归）。
+
+### 规模与验证
+
+lib/client.js **312822** bytes（未变，只加测试）；typecheck 通过；npm test **47/47**；npm run test:dom **109/109**（+4）；零引用导出 0；check:host 三版本 44 标记有据。
+
 ## 0.5.19-ci — 2026-12-07 (branch `ci`)
 
 ### 淡入「卡顿」「不逐字」「一块一块」：四处，前两处是同一个根因

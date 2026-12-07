@@ -34,6 +34,7 @@ const PAGES = [
   { page: 'reveal-blank.html', entry: 'reveal-blank-entry.ts', bundle: 'reveal-blank.js' },
   { page: 'table-capped.html', entry: 'table-capped-entry.ts', bundle: 'table-capped.js' },
   { page: 'table-pin.html', entry: 'table-pin-entry.ts', bundle: 'table-pin.js' },
+  { page: 'nested-pin.html', entry: 'nested-pin-entry.ts', bundle: 'nested-pin.js' },
   { page: 'sub-exit.html', entry: 'sub-exit-entry.ts', bundle: 'sub-exit.js' },
   { page: 'process-follow.html', entry: 'process-follow-entry.ts', bundle: 'process-follow.js' },
   { page: 'bus-defer.html', entry: 'bus-defer-entry.ts', bundle: 'bus-defer.js' },

@@ -289,10 +289,17 @@ export function install() {
    * size paid on every batch.
    */
   const onArrivals = (records: MutationRecord[]) => {
-    const arrived = rowsOf(records)
-    for (const row of arrived) waiting.add(row)
+    // A row that already carries the mark was laid out once at this width; the
+    // stylesheet skips it from its first frame, so a second wait would only
+    // schedule a frame to learn what the attribute already says (upstream 573b1f7).
+    let added = false
+    for (const row of rowsOf(records)) {
+      if (row.hasAttribute(LAID_OUT_ATTR)) continue
+      waiting.add(row)
+      added = true
+    }
     followWidth()
-    if (arrived.length > 0) schedule()
+    if (added) schedule()
   }
 
   /**

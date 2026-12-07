@@ -2,6 +2,83 @@
 
 每个版本一条记录：这一版改了什么、修了哪个问题、怎么验证的。最新在最前。
 
+## 0.5.18-ci — 2026-12-07 (branch `ci`)
+
+### 跟进上游 `573b1f7`：三项可复用，两项已等价
+
+上游今天合了 `perf(runtime): 优化样式失效、观测总线、功能热路径与宿主静态缓存 (#560)`，60 个文件。逐条对着本仓的模块核了一遍。
+
+### 已等价，不动的三项
+
+| 上游改动 | 本仓现状 |
+| --- | --- |
+| `reveal-text.ts` 尾部索引支持 childList（+96 行） | `extendRevealSnapshot` 已处理：`compareDocumentPosition & FOLLOWS` 要求插入节点排在尾节点之后，另有 removedNodes 拒绝、roots 去重与排序 |
+| `reveal-engine.ts` 颜色批量发布缓存 | `reveal-colour.ts` 已有 `colours` Map + `queued` Set，`queue` 内按元素去重 |
+| `stylesheet.ts` 缓存上次写入文本 | `if (sheet.textContent !== text)` 已在 |
+
+第一条值得一提：上游用 `isTailPath` + `record.nextSibling !== null` + `insideAddedRoots` 三个检查表达「插入必须落在尾部」，本仓用一次 `compareDocumentPosition` 表达了同一个保证，代码更短。**照抄会变长，不照抄。**
+
+### 采纳一：`stream-slide` 的 streaming 门改查注册表优先
+
+```ts
+// 之前：先走 3 个 block 的 querySelector，再查注册表
+// 现在：先查注册表（每个 mark 一次 contains），block 走查只作兜底
+```
+
+两者算的是同一个集合（注册表里的 mark ∪ 最近 3 个 block 里的 mark），**只是顺序**。常见路径上省掉 3 次子树查询。
+
+### 采纳二：`row-skip` 的 onArrivals 跳过已布局行
+
+带 `data-dsh-claude-laid-out` 的行样式表本来就从第一帧跳过它，再放进 `waiting` 只会多排一次帧去学属性已经说了的事。
+
+### 采纳三：`process-follow` 的观察合并（净减 21 行）
+
+原来是**每个 body 一个 `observeSize`、每个 content 又一个**——一页每个工具调用两套订阅。上游改成**一个共享 `observeSizeGroup`**：
+
+```ts
+// 之前
+const watched = new Map<Element, { content, stopBody, stopContent }>()
+// 之后
+const watched = new Map<Element, Element | null>()
+const sizeGroup = observeSizeGroup(onResize)
+```
+
+另外三处：`sync` 挂成 `observeMatches` 的回调（增删由注册表通知，不再手写 addedNodes/removedNodes 扫描）；`onResize` 按 body 去重；mutation 监听收窄成「只问已跟踪的 body」并加 `skipQuiet`。
+
+`process-follow.ts` 165 → **144** 行。
+
+### 补上一直缺的用例（`test/dom/process-follow.html`，4 条）
+
+`process-follow` 之前**没有直接用例**，而我刚重构了它。
+
+写的时候撞到一个真问题，记下来：
+
+```
+Error: smooth-chat engine: the skin handed its vocabulary over after an engine part asked for it
+```
+
+`easeScrollFor` 会问 `skin().motionReduced()`，而裸夹具没有 `adoptSkin`。这个异常发生在 **ResizeObserver 回调里，浏览器直接吞掉**——现象是「追平完全不工作」，不是「报错」。夹具补上 `adoptSkin` 后才跑通。
+
+这条值得留一个用例：直接调 `easeScrollToEndFor` 断言位置真的动了，把「缓动坏了」和「追平没被调用」分开。
+
+### 没采纳的
+
+| 上游改动 | 为什么不动 |
+| --- | --- |
+| `bus.ts` 重写 + 新增 `batch-select.ts`(247) / `match-plan.ts`(501) | 那是把观察总线整个换掉，本仓的 bus 形状不同；748 行不是「复用」，是重写 |
+| `host-seats.ts` 位掩码（441/131） | 本仓的座位层更薄，没有对应的失效开销 |
+| `scaled-layer.ts` 100% 缩放跳过 | 本仓没有缩放层 |
+| `table-scroll-shadow.ts` 读写分离 | 本仓的表格处理是 `chat-table`（封顶 + 跟随），不是遮罩 |
+| `parts.ts` / `part-classes.ts` 增量解析 | 本仓的 `sodium` 走的是规则形状匹配，不是部件模板 |
+
+### 规模与验证
+
+lib/client.js 312990 → **312805** bytes（−185）；`process-follow.ts` 165 → 144 行；typecheck 通过；npm test **40/40**；npm run test:dom **101/101**（新增 4 条）；零引用导出 0；check:host 三版本 44 标记有据。
+
+### 一处没测到
+
+`process-follow` 的**移除路径**（body 离开页面时从 `watched` 摘掉）没有用例。它现在依赖 `observeMatches` 的回调在移除时触发；用例只覆盖了新增与内容变化。
+
 ## 0.5.17-ci — 2026-12-07 (branch `ci`)
 
 ### 按约束审查这一轮的 13 个提交：修掉四处

@@ -101,11 +101,18 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   const streaming = () => {
     const flow = conversationColumn()
     if (flow === null) return false
+    // The registry answers first (upstream 573b1f7): a mark it holds is a `contains`
+    // per mark, where the block walk below is a subtree query per block. The walk is
+    // the fallback for a batch whose mark has not reached the registry yet.
+    const marks = runningMarks.all()
+    for (let i = 0; i < marks.length; i += 1) {
+      if (flow.contains(marks[i])) return true
+    }
     let block = flow.lastElementChild
     for (let at = 0; at < 3 && block !== null; at += 1, block = block.previousElementSibling) {
       if (block.querySelector(FOLLOW_RUNNING_SELECTOR) !== null) return true
     }
-    return runningMarks.all().some((mark) => flow.contains(mark))
+    return false
   }
 
   /**

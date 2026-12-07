@@ -2,6 +2,7 @@ import { CHAT_RUNNING_SELECTOR, CONVERSATION_SCROLL_SELECTOR, EXPANDED_ATTRIBUTE
 import { observeMarker, observeMatches, observeSize } from '@dsh-smooth-chat/engine/bus'
 import { conversationColumn } from '@dsh-smooth-chat/engine/chat-dom'
 import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-smooth-chat/engine/scroll-owner'
+import { CHAT_SETTLING_ATTR } from '../../constants'
 import { motionReduced } from '../../core/motion'
 import { createSlideAnimation } from './slide/animation'
 import { createHoldMark } from './slide/hold'
@@ -34,6 +35,14 @@ export interface StreamSlide {
   sync(): void
   /** End the running slide where it is, before its offset outlives the state it was measured in. */
   stop(): void
+  /**
+   * Take the counter-slides off and let the column finish its own slide.
+   *
+   * A structural moment — a thinking row ending, the live row leaving — removes the
+   * element a counter was holding still, not the growth the column is still paying
+   * back. Ending the column there drops the rest of its distance in one frame.
+   */
+  dropCounters(): void
   /** Keep or drop the door's hold mark for the height change now in flight. */
   holdCheck(): void
   release(): void
@@ -119,8 +128,38 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * The mark going is the answer's own layout settling: open the window in
    * which a write is still slid instead of dropped on the frame it lands.
    */
+  /** The scroller carrying the closing window's mark, and the timer that takes it off. */
+  let settleMark: Element | null = null
+  let settleTimer = 0
+
+  /**
+   * Open or close the window a finished answer collapses in.
+   *
+   * The stylesheet turns scroll anchoring on for it (chat-follow.css): the rule that
+   * waits for every streaming mark to go cannot cover this moment, because a row
+   * inside the group can still carry one while the block above the reader shrinks.
+   * Written here, in the mutation batch that drops the stream mark, so the layout
+   * that collapse causes already sees it.
+   *
+   * @param on - whether the answer has just stopped streaming.
+   */
+  function markSettling(on: boolean) {
+    if (settleTimer !== 0) { window.clearTimeout(settleTimer); settleTimer = 0 }
+    const scroller = on ? conversationColumn()?.closest(CONVERSATION_SCROLL_SELECTOR) ?? null : null
+    if (settleMark !== null && settleMark !== scroller) settleMark.removeAttribute(CHAT_SETTLING_ATTR)
+    settleMark = scroller
+    if (scroller === null) return
+    scroller.setAttribute(CHAT_SETTLING_ATTR, '')
+    settleTimer = window.setTimeout(() => {
+      settleTimer = 0
+      settleMark?.removeAttribute(CHAT_SETTLING_ATTR)
+      settleMark = null
+    }, GLIDE_SETTLE_MS)
+  }
+
   function onMarksChange() {
     streamEndedAt = streaming() ? Number.NEGATIVE_INFINITY : performance.now()
+    markSettling(!streaming())
   }
 
   /**
@@ -375,6 +414,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   return {
     sync,
     stop: () => slide.stop(),
+    dropCounters: () => slide.dropCounters(),
     holdCheck,
     release() {
       // The subscription and the hold mark go; a slide still running is
@@ -383,6 +423,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       stopSize = null
       hold.release()
       slide.stop()
+      markSettling(false)
       streamEndedAt = Number.NEGATIVE_INFINITY
       resyncPending = false
       grewAt = 0

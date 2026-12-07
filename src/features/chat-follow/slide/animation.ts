@@ -12,6 +12,16 @@ export interface SlideAnimation {
   carried(): number
   /** End the running slide where it is: the column and its counter-slid elements land at rest together. */
   stop(): void
+  /**
+   * End the counter-slides where they stand and leave the column's own slide running.
+   *
+   * The counters exist because the live row and a stuck thinking header are pinned
+   * to the viewport and would otherwise ride the column's offset. When one of them
+   * is removed or released, only its counter has to go: cancelling the column too
+   * drops whatever distance the slide still carried in a single frame, which is the
+   * column jumping at exactly the moment the answer finishes.
+   */
+  dropCounters(): void
 }
 
 export function createSlideAnimation(): SlideAnimation {
@@ -42,6 +52,12 @@ export function createSlideAnimation(): SlideAnimation {
   }
 
   const running = () => glide !== null
+
+  const dropCounters = () => {
+    if (glide === null) return
+    for (const counter of glide.counters) counter.cancel()
+    glide.counters = []
+  }
   const carried = () => (glide === null ? 0 : slideCarried(glide, performance.now()))
 
   const start = (flow: HTMLElement, counters: readonly HTMLElement[], from: number, duration: number) => {
@@ -77,5 +93,5 @@ export function createSlideAnimation(): SlideAnimation {
     glide = running
   }
 
-  return { start, running, carried, stop }
+  return { start, running, carried, stop, dropCounters }
 }

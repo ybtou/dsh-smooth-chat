@@ -13,6 +13,17 @@
 body[data-dsh-smooth-chat][data-dsh-claude-chat-follow] [data-conversation-scroll]:not(:has([data-streaming], [data-shimmer])) {
   overflow-anchor: auto;
 }
+/* The window a finished answer collapses in, marked by chat-follow while it runs
+   (stream-slide.ts, CHAT_SETTLING_ATTR). The rule above needs every streaming and
+   shimmer mark gone, and a collapse does not wait for that: a row inside the group
+   can still carry one while the block above the reader shrinks by hundreds of
+   pixels. Without anchoring for that one layout the browser clamps the position to
+   the new bottom, and the column jumps up as the answer finishes. The mark is
+   written in the mutation batch that drops the stream mark, so it is in force
+   before that layout. */
+body[data-dsh-smooth-chat][data-dsh-claude-chat-follow] [data-conversation-scroll][data-dsh-claude-settling] {
+  overflow-anchor: auto;
+}
 
 /* ---------- chat follow: the capped process group's body ---------- */
 /* The catch-up in features/chat-follow/process-follow.ts measures

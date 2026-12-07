@@ -1,3 +1,43 @@
+## 0.5.27-ci — 2026-12-07 (branch `ci`)
+
+### 回答写完的那一刻不再往上跳
+
+用户报：最后输出完，画面往上跳一下。兄弟仓库 `dsh-chat-smooth` 的 0.4.8 修过同名症状（`overflow-anchor` 被关，收尾收缩时浏览器把 `scrollTop` 钳到底部），但用户说**那个修法没有完全解决**——所以收尾上跳不止一个成因。
+
+### 读代码读出来的第二个成因
+
+`follow-guard.ts` 在三个结构时刻调用 `slide.stop()`。其中两个是「思考行离开 running」与「运行行被移除」，而 `stop()` 会 `cancel()` 掉**消息列自己的滑行动画**：
+
+```
+host 钉底写 scrollTop（+Δ）→ 列被推上去 Δ → 本插件把列下移 Δ 再滑回 0
+滑行还没走完（carried > 0，列仍画在下方）
+运行行被移除 → slide.stop() → cancel() → 列一帧回到 0  →  向上跳 carried 像素
+```
+
+`carried` 最大 320px（宽写 1200px），而**答案的最后一笔往往正是最大的一笔**（收尾的总结块），所以这一跳落在「刚写完」的那一帧。方向也对得上：列画在下方，取消即上移。
+
+### 改了什么
+
+```
+slide/animation.ts     新增 dropCounters()：只取消抵消位移，列自己的滑行留着
+stream-slide.ts        转出 dropCounters()
+follow-guard.ts        两个结构时刻改用 dropCounters()，读者接管仍用 stop()
+constants.ts           新增 CHAT_SETTLING_ATTR
+chat-follow.css        新增一条按该属性打开 overflow-anchor 的规则
+stream-slide.ts        流式标记消失时给滚动容器打上该属性，GLIDE_SETTLE_MS 后摘掉
+```
+
+CSS 那条是兄弟仓库修法的补强：原规则要求「容器里没有任何 `data-streaming` / `data-shimmer`」，可收尾收缩不等这件事——组内某一行可能还带着标记，而读者上方的块已经缩掉几百像素。所以改为由 `stream-slide` 在**丢掉流式标记的那一个变更批次里**显式打属性，那次布局就已经生效。
+
+**抵消位移（counter）为什么必须停**：运行行与吸附的思考标题相对视口固定，它们会跟着列的 transform 一起动；行被移除或标题释放时，那个抵消对象不存在了，留着它只会让元素停在偏移上。所以停抵消、留列。
+
+### 规模与验证
+
+`lib/client.js` 336816 → **338573** bytes；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111/111**；零引用导出 0。
+
+### 没验证到的
+
+真机没看过。这一条的证据是代码路径与方向推导，不是量出来的：要确认得在真机上读 `window.__dshSmoothChatFollow.tally.movedMax` 与那一帧的可见位移。兄弟仓库那次是逐帧采样（`.debug/jump-arm6.js`，19783 帧）才定下来的，本仓还没有同款采样脚本。
 # 开发日志
 
 ## 0.5.26-ci — 2026-12-07 (branch `ci`)

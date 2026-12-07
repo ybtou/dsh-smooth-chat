@@ -42,23 +42,25 @@ export function createChatFollowGuard(options: { foldBusy: () => boolean, submis
           if (record.target instanceof Element && record.target.hasAttribute(READER_HOLD_ATTR)) slide.stop()
           continue
         }
-        // A thinking row leaving "running" may shrink in this same batch. End
-        // its growth offset before that structural change paints; the resize
-        // subscription is the backup.
+        // A thinking row leaving "running" releases the stuck header its counter
+        // was holding still. Only that counter goes: the column keeps paying back
+        // the growth it was given, or the last slide of an answer lands in one
+        // frame — the jump a reader reports as the answer finishing.
         if (record.oldValue === RUNNING_STATE
           && record.target instanceof Element
           && record.target.matches(THINK_ROW_SELECTOR)
           && record.target.getAttribute(ROW_PHASE_ATTRIBUTE) !== RUNNING_STATE) {
-          slide.stop()
+          slide.dropCounters()
         }
         continue
       }
       for (const node of record.removedNodes) {
         if (!(node instanceof Element)) continue
         if (node.matches(CHAT_RUNNING_SELECTOR) || node.querySelector(CHAT_RUNNING_SELECTOR) !== null) {
-          // The live row leaving is the stream's structural boundary. Its last
-          // growth offset ends in this mutation batch, ahead of the next paint.
-          slide.stop()
+          // The live row leaving takes its counter-slide with it; the growth the
+          // column is still paying back is the answer's own and outlives the row.
+          // Ending the column here is the jump at the end of every answer.
+          slide.dropCounters()
           break
         }
       }

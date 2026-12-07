@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>table cap: a bounded table does not push the page down as it grows</title>
+<style>
+  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; }
+  #host { width: 720px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border: 1px solid #ccc; padding: 4px 8px; }
+  .scroll { overflow-x: auto; }
+  /* The candidate: bound the table and let it scroll inside. */
+  .capped { overflow-x: auto; overflow-y: auto; max-height: 240px; }
+  #below { height: 40px; background: #eee; }
+</style>
+<div id="host"></div>
+<div id="below">下面的内容</div>
+<script src="./table-capped.js"></script>
+<script>
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+
+/** A table of ROWS rows under one container class, with a marker element after it. */
+function build(className, rows) {
+  const host = document.getElementById("host")
+  const wrap = document.createElement("div")
+  wrap.className = className
+  const table = document.createElement("table")
+  const body = document.createElement("tbody")
+  for (let i = 0; i < rows; i += 1) {
+    const tr = document.createElement("tr")
+    for (const cell of ["甲", "乙", "丙"]) {
+      const td = document.createElement("td")
+      td.textContent = cell + i
+      tr.append(td)
+    }
+    body.append(tr)
+  }
+  table.append(body)
+  wrap.append(table)
+  host.replaceChildren(wrap)
+  return body
+}
+
+/** Where the element after the table sits: what the reader sees move. */
+function belowTop() {
+  return document.getElementById("below").getBoundingClientRect().top
+}
+
+/** Grow a table by ROWS rows and report how far the content below moved. */
+async function growAndMeasure(className, startRows, addRows) {
+  const body = build(className, startRows)
+  await frame()
+  const before = belowTop()
+  for (let i = 0; i < addRows; i += 1) {
+    const tr = document.createElement("tr")
+    for (const cell of ["甲", "乙", "丙"]) {
+      const td = document.createElement("td")
+      td.textContent = cell + "新" + i
+      tr.append(td)
+    }
+    body.append(tr)
+    await frame()
+  }
+  return belowTop() - before
+}
+
+const run = async () => {
+  await growAndMeasure("scroll", 2, 2)
+  // Uncapped: twenty more rows push everything below them down.
+  const plain = await growAndMeasure("scroll", 2, 20)
+  // Capped: the container holds its height, so the page below does not move.
+  const capped = await growAndMeasure("capped", 2, 20)
+
+  cases.push({
+    name: "an uncapped table pushes the content below it down as it grows",
+    ok: plain > 100,
+    detail: `moved ${plain.toFixed(0)}px`,
+  })
+  cases.push({
+    name: "capping removes most of the movement",
+    ok: Math.abs(capped) < plain / 2,
+    detail: `capped ${capped.toFixed(0)}px, uncapped ${plain.toFixed(0)}px`,
+  })
+  // The point of the cap: what a table costs the page stops depending on how many
+  // rows it has. The uncapped cost doubles; the capped one is the cap itself.
+  const plainMore = await growAndMeasure("scroll", 2, 50)
+  const cappedMore = await growAndMeasure("capped", 2, 50)
+  cases.push({
+    name: "an uncapped table costs more the longer it gets",
+    ok: plainMore > plain * 1.5,
+    detail: `${plainMore.toFixed(0)}px for 50 rows against ${plain.toFixed(0)}px for 20`,
+  })
+  cases.push({
+    name: "a capped table costs the same however long it gets",
+    ok: Math.abs(cappedMore - capped) < 24,
+    detail: `${cappedMore.toFixed(0)}px for 50 rows against ${capped.toFixed(0)}px for 20`,
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases, numbers: { plain, capped } }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

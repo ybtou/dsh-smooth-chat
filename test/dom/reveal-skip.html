@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reveal skip: code, links and formulas arrive solid</title>
+<div id="root"></div>
+<script src="./reveal-skip.js"></script>
+<script>
+const { installChatReveal } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await frame(); await sleep(60); await frame() }
+
+/** One streaming container holding a paragraph, a fence, a link and a formula. */
+function container() {
+  const node = document.createElement("div")
+  node.setAttribute("data-streaming", "")
+  const block = document.createElement("div")
+  block.setAttribute("data-markdown-variant", "")
+  const para = document.createElement("p")
+  para.textContent = "起始"
+  const fence = document.createElement("pre")
+  const code = document.createElement("code")
+  code.textContent = "const a = 1"
+  fence.append(code)
+  const link = document.createElement("a")
+  link.href = "#"
+  link.textContent = "链接"
+  const math = document.createElement("span")
+  math.className = "katex"
+  math.textContent = "x+1"
+  block.append(para, fence, link, math)
+  node.append(block)
+  document.getElementById("root").replaceChildren(node)
+  return { code, link, math, para }
+}
+
+const stop = installChatReveal({ get: () => undefined, effect: (fn) => { window.__teardown = fn; return () => {} } }, {})
+
+/** Every text range any step highlight currently carries. */
+function fadeRanges() {
+  const registry = CSS.highlights
+  if (registry === undefined) return []
+  const out = []
+  for (const [name, highlight] of registry) {
+    if (!name.startsWith("dsh-claude-tok-")) continue
+    for (const range of highlight) out.push(range)
+  }
+  return out
+}
+
+/** Whether any faded range starts inside this element. */
+function fades(node) {
+  return fadeRanges().some(range => node.contains(range.startContainer))
+}
+
+const run = async () => {
+  const parts = container()
+  await settle()
+
+  // One batch that grows every region at once, the way a commit carries prose and
+  // a fence and a formula together.
+  parts.para.append("段落新增的文字")
+  parts.code.append("const b = 2")
+  parts.link.append("新增链接文字")
+  parts.math.append("+2")
+  await settle()
+
+  const faded = fadeRanges().length
+  cases.push({
+    name: "the paragraph does fade, so the check is not vacuous",
+    ok: fades(parts.para),
+    detail: `${faded} range(s) registered across every step`,
+  })
+  cases.push({
+    name: "a code fence arrives solid",
+    ok: !fades(parts.code),
+    detail: fades(parts.code) ? "a range starts inside <code>" : "no range starts inside <code>"
+  })
+  cases.push({
+    name: "a link arrives solid",
+    ok: !fades(parts.link),
+    detail: fades(parts.link) ? "a range starts inside <a>" : "no range starts inside <a>"
+  })
+  cases.push({
+    name: "a formula arrives solid",
+    ok: !fades(parts.math),
+    detail: fades(parts.math) ? "a range starts inside .katex" : "no range starts inside .katex"
+  })
+
+  stop?.()
+  window.__teardown?.()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

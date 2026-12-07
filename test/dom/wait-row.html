@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>wait row: what expanding a group does to the running line below it</title>
+<style>
+  html, body { margin: 0; font: 15px/1.6 system-ui, sans-serif; }
+  [data-conversation-scroll] { height: 100vh; overflow: auto; padding: 16px; }
+  /* The host rules this fixture reproduces: an expanded header takes an 8px gap,
+     the body is a capped scroll box, and the running row is a plain flow row. */
+  [data-process-activity][aria-expanded="true"] { padding-bottom: 8px; }
+  [data-step-process-body] { max-height: min(400px, 50vh); overflow-y: auto; }
+  .running { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
+  .row { padding: 4px 0; }
+</style>
+<body data-dsh-smooth-chat>
+  <div data-conversation-scroll>
+    <div data-chat-following-tail>
+      <div data-chat-flow id="flow">
+      </div>
+    </div>
+  </div>
+<script src="./wait-row.js"></script>
+<script>
+const { installChatFoldGlide } = window.Verify
+const BARE = window.location.search.includes('bare')
+
+const flow = document.getElementById("flow")
+const scroller = document.querySelector("[data-conversation-scroll]")
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const frame = () => new Promise(r => requestAnimationFrame(r))
+
+/** The host shape: a process group whose body is unmounted while closed. */
+function groupAndRunning() {
+  flow.replaceChildren()
+  for (let i = 0; i < 12; i += 1) {
+    const row = document.createElement('div')
+    row.className = 'row'
+    row.setAttribute('data-chat-flow-kind', 'context')
+    row.textContent = '上下文注入 · row' + i
+    flow.append(row)
+  }
+  const host = document.createElement('div')
+  host.setAttribute('data-step-process', '')
+  host.setAttribute('data-chat-group-key', 'group:wait')
+  const header = document.createElement('button')
+  header.type = 'button'
+  header.setAttribute('data-process-activity', 'tool')
+  header.setAttribute('aria-expanded', 'false')
+  header.textContent = '上下文注入 · skill-catalog'
+  const body = document.createElement('div')
+  body.setAttribute('data-step-process-body', '')
+  body.hidden = true
+  const content = document.createElement('div')
+  content.setAttribute('data-step-process-content', '')
+  content.setAttribute("data-chat-flow", "")
+  for (let i = 0; i < 10; i += 1) {
+    const row = document.createElement('div')
+    row.className = 'flowItem'
+    row.setAttribute('data-chat-flow-kind', 'context')
+    row.textContent = 'body row ' + i + ' — 这一段是展开后的正文内容，长度足够撑高'
+    content.append(row)
+  }
+  body.append(content)
+  host.append(header, body)
+  flow.append(host)
+  const running = document.createElement('div')
+  running.className = 'running'
+  running.setAttribute('data-chat-running', '')
+  const runningText = document.createElement('span')
+  runningText.textContent = '深度求索中，用时 22 秒…'
+  running.append(runningText)
+  flow.append(running)
+  // The host replaces the button, so the fixture answers its own press.
+  header.addEventListener("click", () => {
+    const open = header.getAttribute("aria-expanded") !== "true"
+    header.setAttribute("aria-expanded", open ? "true" : "false")
+    body.hidden = !open
+  })
+  return { header, body, running }
+}
+
+const stat = list => {
+  const sorted = [...list].sort((a, b) => a - b)
+  const at = p => +(sorted[Math.floor(sorted.length * p)] ?? 0).toFixed(1)
+  return { frames: sorted.length, max: +(sorted[sorted.length - 1] ?? 0).toFixed(1), p95: at(0.95), over8: sorted.filter(v => v > 8).length }
+}
+
+const run = async () => {
+  const stop = BARE ? () => {} : installChatFoldGlide()
+  const { header, running } = groupAndRunning()
+  scroller.scrollTop = scroller.scrollHeight
+  await sleep(300)
+
+  const moves = []
+  let last = running.getBoundingClientRect().top
+  let watching = true
+  // A timer rather than a frame callback: the reading is the position a frame
+  // would paint, and this keeps sampling even where the page is not visible.
+  const sampler = setInterval(() => {
+    if (!watching) return
+    const now = running.getBoundingClientRect().top
+    moves.push(Math.abs(now - last))
+    last = now
+  }, 16)
+  await sleep(80)
+  const beforeCount = moves.length
+  header.click()
+  await sleep(700)
+  watching = false
+  clearInterval(sampler)
+  const before = beforeCount
+  window.__results = window.__result = {
+    bare: BARE,
+    moves: stat(moves),
+    frames: before,
+    // How far the running line ended up: the expand should push it down by the body height.
+    pushed: +(last - (running.getBoundingClientRect().top)).toFixed(1),
+    done: true,
+  }
+  stop()
+}
+window.__results = window.__result = { stage: "loaded" }
+window.__scenario = { run: () => run().then(() => { window.__results.done = true }, e => { window.__results.error = String((e && e.stack) || e); window.__results.done = true }) }
+</script>
+</body>

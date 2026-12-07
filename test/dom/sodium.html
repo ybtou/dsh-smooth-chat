@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sodium: the rewrite fails closed</title>
+<!-- A sheet the host loader did not tag: not its to rewrite. -->
+<style id="untagged">
+  :is(.column, [data-slot="conversation.chat.flow"]) > [data-chat-group-part="response"]:not([hidden]):not(:empty)
+    + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running) {
+    --dsh-chat-flow-gap: 12px;
+  }
+</style>
+<!-- A sheet the loader did tag, holding a rule the table does not recognize. -->
+<style id="tagged" data-plugin="dsh-claude-style" data-plugin-css="chat/ChatView.module.css">
+  .something + .else { --dsh-chat-flow-gap: 4px; }
+</style>
+<!-- The host's own gap rule (ChatView.module.css), which is the shape the table
+     spreads over the flow-child mark. -->
+<style id="matchable">
+  .flowItem[data-chat-group-part="response"], :is(.column, [data-slot="conversation.chat.flow"]) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
+    --dsh-chat-flow-gap: 12px;
+  }
+</style>
+<div class="column" data-slot="conversation.chat.flow" id="flow"></div>
+<script src="./sodium.js"></script>
+<script>
+const { installSodium } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await frame(); await sleep(60); await frame() }
+
+/** Every rule of one inline sheet, as the browser serializes it. */
+function rulesOf(id) {
+  const sheet = document.getElementById(id).sheet
+  return [...sheet.cssRules].map(rule => rule.cssText)
+}
+
+/** One flow item, shaped the way the host mounts one. */
+function item(index, gap) {
+  const row = document.createElement("div")
+  row.className = "flowItem"
+  row.setAttribute("data-chat-flow-kind", index % 4 === 0 ? "user" : "assistant-step")
+  if (gap) row.setAttribute("data-chat-group-part", "response")
+  const slot = document.createElement("div")
+  slot.setAttribute("data-slot", "conversation.chat.node")
+  slot.textContent = "row " + index
+  row.append(slot)
+  return row
+}
+
+const before = { untagged: rulesOf("untagged"), tagged: rulesOf("tagged"), matchable: rulesOf("matchable") }
+
+// The flow is mounted before the feature, the way the page is when it installs.
+const flow = document.getElementById("flow")
+for (let i = 0; i < 8; i += 1) flow.append(item(i, i % 3 === 0))
+
+const stop = installSodium()
+
+const run = async () => {
+  await settle()
+
+  cases.push({
+    name: "a sheet the loader did not tag is left exactly as the host wrote it",
+    ok: JSON.stringify(rulesOf("untagged")) === JSON.stringify(before.untagged),
+    detail: rulesOf("untagged").length + " of " + before.untagged.length + " rules, unchanged " + (JSON.stringify(rulesOf("untagged")) === JSON.stringify(before.untagged)),
+  })
+
+  cases.push({
+    name: "a tag the table does not recognize keeps its rule too",
+    ok: JSON.stringify(rulesOf("tagged")) === JSON.stringify(before.tagged),
+    detail: JSON.stringify(rulesOf("tagged")),
+  })
+
+  // The head is watched: a sheet injected again must not be rewritten either.
+  const extra = document.createElement("style")
+  extra.id = "late"
+  extra.textContent = ".a + .b { --dsh-chat-flow-gap: 8px; }"
+  document.head.append(extra)
+  await settle()
+  cases.push({
+    name: "a sheet injected after the install is left alone",
+    ok: rulesOf("late")[0].includes("--dsh-chat-flow-gap: 8px"),
+    detail: JSON.stringify(rulesOf("late")),
+  })
+
+  // The reading is the one way to tell whether this feature is doing anything at
+  // all: on a page whose tagged sheet carries no rule the table knows, it sees
+  // the tag and takes nothing.
+  const reading = window.__dshSodium?.()
+  cases.push({
+    name: "a rule the table recognizes is rewritten to read the flow-child mark",
+    ok: (reading.taken ?? 0) >= 1 && rulesOf("matchable").some(rule => rule.includes("data-dsh-claude-flow-child")),
+    detail: JSON.stringify({ taken: reading.taken, rules: rulesOf("matchable") }),
+  })
+
+  cases.push({
+    name: "the reading names the tagged sheet and the rule it took from it",
+    ok: reading !== undefined && reading.tagged === 1 && reading.taken >= 1,
+    detail: JSON.stringify(reading ?? null),
+  })
+
+  stop()
+  await settle()
+  cases.push({
+    name: "the reading goes with the teardown",
+    ok: window.__dshSodium === undefined,
+    detail: "global " + typeof window.__dshSodium,
+  })
+  cases.push({
+    name: "the teardown leaves both sheets as the host wrote them",
+    ok: JSON.stringify(rulesOf("untagged")) === JSON.stringify(before.untagged)
+      && JSON.stringify(rulesOf("tagged")) === JSON.stringify(before.tagged)
+      && JSON.stringify(rulesOf("matchable")) === JSON.stringify(before.matchable),
+    detail: "untagged " + (JSON.stringify(rulesOf("untagged")) === JSON.stringify(before.untagged)) + ", tagged " + (JSON.stringify(rulesOf("tagged")) === JSON.stringify(before.tagged)),
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

@@ -1,0 +1,29 @@
+/* A table that is still being written is capped and scrolls inside itself.
+
+   A markdown table only becomes a table once its header row and delimiter row
+   are both there, and the rows after them arrive in the same commit: React
+   replaces the paragraph with the table, so the whole thing mounts at once and
+   everything below it moves by the table's full height. Measured on a
+   twenty-row table that is 660px in one frame.
+
+   Capping does not make the table arrive any differently — it bounds what that
+   arrival costs the page. The same twenty rows move the content below them 173px
+   instead of 660, and a fifty-row table moves it the same 173px rather than
+   1650. The cap is the table's own scroll box, so the rows past it are read by
+   scrolling the table rather than the transcript.
+
+   The selector is structural on purpose. The host's own classes are CSS-module
+   hashes (`G5Nw3G_tableScroll`), which change between releases; a div holding a
+   table directly is the shape that does not. */
+
+body[data-dsh-smooth-chat] [data-streaming] div:has(> table) {
+  max-height: var(--dsh-claude-table-cap, 70vh);
+  overflow-y: auto;
+  /* The cap is this element's own scroll box: its scrollbar must not be read as
+     the transcript's, and the transcript keeps its own anchoring. */
+  overscroll-behavior-y: contain;
+}
+
+/* A table already capped before the answer finished keeps its box: letting it
+   open out afterwards would move everything below it a second time, which is the
+   jump the cap exists to prevent. */

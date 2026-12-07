@@ -8,6 +8,9 @@ import {
   CHAT_REVEAL_FIRST_SIGHT_LIMIT,
   CHAT_REVEAL_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
+  CHAT_REVEAL_SKIP_SELECTOR,
+  CHAT_REVEAL_SNAPSHOT_GRACE_MS,
+  CHAT_REVEAL_STEPS,
 } from './reveal-params'
 import type { RevealRun, RevealState, RevealTextEntry } from './reveal-params'
 import { revealStagger } from './reveal-stagger'
@@ -36,8 +39,30 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
    * @param only - look at these containers alone (the ones this batch of
    *     mutations touched); null looks at every container on the page and
    *     drops the ones that are gone.
+   * @param overloaded - the batch is the host's own heavy work rather than a
+   *     stream of characters: the index is carried forward where that is cheap
+   *     and no segment is created, so this plugin adds nothing to a task that
+   *     has already missed its frame. The owed rebuild happens on the next
+   *     ordinary batch, once, instead of on every one of them.
    */
-  return (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>) => {
+  /**
+   * What one scan cost, for the profiling panel: the two clock reads per batch are
+   * the price of being able to answer "is the scan or the paint the expensive
+   * half" without guessing. The scanner's own body is `scanOnce`.
+   */
+  const scan = (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>, overloaded = false) => {
+    const startedAt = performance.now()
+    try {
+      return scanOnce(only, changes, overloaded)
+    } finally {
+      const spent = performance.now() - startedAt
+      state.stats.scanMs += spent
+      if (spent > state.stats.maxScanMs) state.stats.maxScanMs = spent
+      if (spent > 4) state.stats.over4ms += 1
+    }
+  }
+
+  const scanOnce = (only: Set<Element> | null, changes?: ReadonlyMap<Element, readonly MutationRecord[]>, overloaded = false) => {
     const now = performance.now()
     let containers: Element[]
     if (only === null) {
@@ -46,10 +71,26 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // segments: a snapshot holds the message's text nodes (and the text they
       // carried when it was read), so a finished answer would otherwise stay
       // reachable through this engine for the rest of the session.
+      //
+      // A container that lost its mark a moment ago is not gone. The host drops
+      // `data-streaming` between chunks, on a re-render, and while it swaps the
+      // box the answer is drawn in; throwing the snapshot away there made the
+      // batch after the mark returned look like the first sight of history, and
+      // past CHAT_REVEAL_FIRST_SIGHT_LIMIT characters the rest of the answer
+      // arrived with no fade at all. The grace keeps a blip from costing that.
       const live = new Set(containers)
       const vanished = new Set<Element>()
       for (const gone of state.liveContainers) {
         if (live.has(gone)) continue
+        if (!state.blips.has(gone)) state.blips.set(gone, now)
+      }
+      for (const [gone, since] of state.blips) {
+        if (live.has(gone)) {
+          state.blips.delete(gone)
+          continue
+        }
+        if (gone.isConnected && now - since < CHAT_REVEAL_SNAPSHOT_GRACE_MS) continue
+        state.blips.delete(gone)
         state.textSnapshots.delete(gone)
         vanished.add(gone)
       }
@@ -92,6 +133,11 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // than a paragraph — re-walks the whole answer, which is the one cost here
       // that grows with how much text is already on screen.
       const reused = extendRevealSnapshot(previous, records)
+      // An overloaded batch does not pay for a rebuild: the index stands as it
+      // was, the next ordinary batch rebuilds it once, and nothing fades in
+      // between. Rebuilding here would put the one O(message) walk of this
+      // engine on top of the host's own long task.
+      if (overloaded && reused === null) continue
       const entries: RevealTextEntry[] = reused?.entries ?? []
       let length = reused?.length ?? 0
       if (reused === null) {
@@ -113,7 +159,10 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // switch, a page of history mounting) counts as history too. Only one
       // that appeared after install without much text — a new answer — has its
       // opening characters counted as new.
-      if (previous === undefined && (state.historyContainers.has(container) || length > CHAT_REVEAL_FIRST_SIGHT_LIMIT)) continue
+      if (previous === undefined && (state.historyContainers.has(container) || length > CHAT_REVEAL_FIRST_SIGHT_LIMIT)) {
+        state.skips.firstSight += 1
+        continue
+      }
 
       // This batch's two stable stretches: segments inside the common prefix
       // keep their place, ones inside the common suffix move as a whole, and
@@ -152,7 +201,10 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
         state.liveRuns.length = kept
       }
 
-      if (yielding) continue
+      if (yielding) {
+        state.skips.yielded += 1
+        continue
+      }
 
       // The reader just folded or unfolded something: this change came from
       // that reflow, not from the model emitting characters.
@@ -175,8 +227,14 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       const newMiddleLength = length - prefix - suffix
       if (newMiddleLength === 0) continue
       const available = Math.max(0, CHAT_REVEAL_ACTIVE_LIMIT - state.liveRuns.length)
-      if (oldMiddleLength === 0 && newMiddleLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
-      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) continue
+      if (oldMiddleLength === 0 && newMiddleLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) {
+        state.skips.burst += 1
+        continue
+      }
+      if (oldMiddleLength > 0 && oldMiddleLength * newMiddleLength > CHAT_REVEAL_REWRITE_DIFF_BUDGET) {
+        state.skips.rewrite += 1
+        continue
+      }
       // The middles are materialised only now, and only as far as the budget
       // above lets them be: the common batch (an append) leaves the old middle
       // empty and pays for nothing here.
@@ -187,18 +245,27 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // old middle every character is new and no alignment is needed; a
       // stretch the batch rewrote rather than closed is given up on.
       const matched = oldMiddle.length > 0 ? matchedCharacters(oldMiddle, newMiddle) : new Uint8Array(newMiddle.length)
-      if (matched === null) continue
+      if (matched === null) {
+        state.skips.noAlign += 1
+        continue
+      }
 
       // The unmatched new characters are the batch; consecutive ones merge
       // into one stretch.
       const addedRanges = addedCharacterRanges(matched, prefix)
-      if (addedRanges.length === 0) continue
+      if (addedRanges.length === 0) {
+        state.skips.noRanges += 1
+        continue
+      }
       // Too many characters at once do not fade: thousands together read as a
       // blur, and the segment count is the character count multiplied into
       // every frame (one Range per segment).
       let addedLength = 0
       for (const range of addedRanges) addedLength += range.end - range.start
-      if (addedLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) continue
+      if (addedLength > Math.min(CHAT_REVEAL_BURST_LIMIT, available)) {
+        state.skips.tooMany += 1
+        continue
+      }
 
       // The walk goes node by node rather than over the joined string: every
       // segment has to carry the element it renders in (that is where the step
@@ -209,6 +276,8 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // Iteration is by code point, so a surrogate pair is one segment;
       // whitespace takes no segment of its own but still advances the offset.
       const touchedElements = new Set<Element>()
+      /** Whether an element sits inside a region the fade must not reach, read once per scan. */
+      const excluded = new Map<Element, boolean>()
       for (const range of addedRanges) {
         for (let index = revealEntryAt(entries, range.start); index < entries.length; index += 1) {
           const entry = entries[index]!
@@ -216,6 +285,15 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
           const begin = Math.max(range.start, entry.start)
           const end = Math.min(range.end, entry.start + entry.node.data.length)
           const element = entry.node.parentElement
+          // Code, links and formulas arrive solid (CHAT_REVEAL_SKIP_SELECTOR).
+          if (element !== null) {
+            let skip = excluded.get(element)
+            if (skip === undefined) {
+              skip = element.closest(CHAT_REVEAL_SKIP_SELECTOR) !== null
+              excluded.set(element, skip)
+            }
+            if (skip) continue
+          }
           let offset = begin
           for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
             if (character.trim().length === 0) {
@@ -265,22 +343,34 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // before it, which is what a per-batch clock broke: the later batch
       // started at now, ahead of the earlier batch's still-staggered tail.
       const batchCount = createdRuns.length - batchStart
-      const step = revealStagger(batchCount, CHAT_REVEAL_MS)
+      state.stats.chars += batchCount
+      if (batchCount > state.stats.maxBatch) state.stats.maxBatch = batchCount
+      const stepMs = CHAT_REVEAL_MS / CHAT_REVEAL_STEPS
       // A character may wait at most one fade before its own fade starts: past
       // that the backlog is dropped rather than queued, since text sitting
-      // faint while the stream runs ahead of it reads as a stuck answer. The
-      // cap closes the queue instead of resetting the clock — a reset would put
-      // the arriving batch ahead of the one still fading, the inversion this
-      // clock exists to prevent.
+      // faint while the stream runs ahead of it reads as a stuck answer.
+      //
+      // The wait is closed by compressing the batch into the room that is left,
+      // not by clamping its tail to the deadline. Clamping gave every character
+      // past the deadline the same birth, so a batch arriving while the previous
+      // fade still ran lit up as one block — the shape a table has, its rows
+      // landing faster than a fade lasts. Compressing keeps the characters a
+      // step apart, and the clock falls back to now on the next batch.
       const latest = now + CHAT_REVEAL_MS
-      let start = Math.max(now, state.cursor)
+      const start = Math.max(now, state.cursor)
+      const room = Math.max(0, latest - start)
+      const step = Math.min(
+        revealStagger(batchCount, CHAT_REVEAL_MS, stepMs),
+        room / Math.max(1, batchCount - 1),
+      )
+      let cursor = start
       for (let slot = batchStart; slot < createdRuns.length; slot += 1) {
         const run = createdRuns[slot]
         if (run === undefined) continue
-        run.bornAt = Math.min(start, latest)
-        start += step
+        run.bornAt = cursor
+        cursor += step
       }
-      state.cursor = Math.min(start, latest)
+      state.cursor = cursor
     }
     if (createdRuns.length === 0) return
     // A new character has to carry the faintest step within the same frame.
@@ -298,4 +388,6 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
     runColour.flush()
     paint(performance.now(), false, createdRuns)
   }
+
+  return scan
 }

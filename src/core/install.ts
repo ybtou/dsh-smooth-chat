@@ -2,18 +2,44 @@
  * The install: the page stamp, the token and feature sheets, then every feature
  * whose behaviour no peer plugin owns, in manifest order. The teardown takes the
  * whole generation down in reverse.
+ *
+ * Which features run is read from the reader's switches (the panel behind the
+ * composer's model seat) and re-read whenever one of them moves: a switch that
+ * went off is uninstalled then, one that came on is installed then, so the
+ * panel acts on the page instead of only recording a wish.
  */
 
+import { bindHostServices } from '../engine/host-services'
 import { closeHostSeats } from '@dsh-smooth-chat/engine/host'
 import { installProfiler } from '@dsh-smooth-chat/engine/profiler'
 import type { HostContext } from '@dsh-smooth-chat/engine/host'
 import { PACKAGE_NAME, STYLE_STAMP_ATTR, VERSION_ATTR } from '../constants'
 import { FEATURES } from '../features'
 import { MAIN_SHEETS } from '../features/sheets'
+import { readMotion, subscribeMotion } from './switches'
+import type { MotionSettings } from './switches'
 import { peerPresent } from './peer-plugin'
 import type { Feature } from './feature'
 import type { Ui } from './feature'
 import { mountMainStylesheet, parkForeignSheets } from './stylesheet'
+
+/**
+ * Which switch a feature stands under. A feature the table does not name is not
+ * the reader's to turn off: the seat that carries the panel is one, and so is
+ * anything that only records what another feature reads.
+ */
+const GATE: Readonly<Record<string, keyof MotionSettings>> = {
+  chatReveal: 'reveal',
+  chatRise: 'reveal',
+  chatSend: 'sendFlight',
+  chatFold: 'fold',
+  chatFollow: 'follow',
+  // Its own switch, off by default: it moves the reading position at every
+  // growth, which is not what a reader asking for a smooth scroll wants.
+  chatAnchor: 'answerAnchor',
+  caret: 'caret',
+  rowSkip: 'rowSkip',
+}
 
 /**
  * Which features a peer plugin owns the behaviour of. The theme package carries
@@ -35,6 +61,9 @@ function ownedByPeer(feature: Feature) {
  *     body attributes and the sheets.
  */
 export function installChatMotion(ctx: HostContext) {
+  // The host services answer from here on; every accessor falls back to the
+  // DOM when the host does not provide one (engine/host-services.ts).
+  bindHostServices(ctx)
   parkForeignSheets()
   document.body.setAttribute(STYLE_STAMP_ATTR, PACKAGE_NAME)
   const version = (globalThis as { __dshSmoothChatVersion?: string }).__dshSmoothChatVersion
@@ -44,20 +73,17 @@ export function installChatMotion(ctx: HostContext) {
   const stopProfiler = window.location.hash.includes('smooth-chat-profile') ? installProfiler(ctx) : null
 
   const order = [...FEATURES].sort((left, right) => left.order - right.order)
-  const stops: (() => void)[] = []
-  const ui: Ui = {}
   // #smooth-chat-off=chatFollow,chatReveal leaves those features out, so a stall
   // can be bisected on the machine it happens on without rebuilding anything.
   const switchedOff = new Set((window.location.hash.match(/smooth-chat-off=([\w,-]+)/)?.[1] ?? '').split(',').filter(Boolean))
-  const installed: string[] = []
+  const ui: Ui = {}
+  /** The features standing right now, by id, with what takes each one down. */
+  const running = new Map<string, () => void>()
 
-  for (const feature of order) {
-    if (ownedByPeer(feature)) continue
-    if (switchedOff.has(feature.id)) continue
-    installed.push(feature.id)
+  const start = (feature: Feature) => {
     try {
       const own = feature.install(ctx, ui) ?? (() => {})
-      stops.push(() => {
+      running.set(feature.id, () => {
         try {
           own()
         } catch (error) {
@@ -69,11 +95,42 @@ export function installChatMotion(ctx: HostContext) {
     }
   }
 
-  // The panel names what is in force, so a bisect is readable from the picture alone.
-  document.body.setAttribute('data-dsh-smooth-chat-features', installed.join(','))
+  const stopFeature = (id: string) => {
+    const stop = running.get(id)
+    if (stop === undefined) return
+    running.delete(id)
+    stop()
+  }
+
+  /** Bring the page in line with the switches as they stand now. */
+  const reconcile = () => {
+    const motion = readMotion()
+    // Downwards first, and in reverse install order: a feature that only reads
+    // another's handle must go before the handle it was reading.
+    for (const feature of [...order].reverse()) {
+      if (!running.has(feature.id)) continue
+      const gate = GATE[feature.id]
+      if (gate === undefined || motion[gate]) continue
+      stopFeature(feature.id)
+    }
+    for (const feature of order) {
+      if (running.has(feature.id)) continue
+      if (ownedByPeer(feature)) continue
+      if (switchedOff.has(feature.id)) continue
+      const gate = GATE[feature.id]
+      if (gate !== undefined && !motion[gate]) continue
+      start(feature)
+    }
+    // The panel names what is in force, so a bisect is readable from the picture alone.
+    document.body.setAttribute('data-dsh-smooth-chat-features', [...running.keys()].join(','))
+  }
+
+  reconcile()
+  const stopMotion = subscribeMotion(reconcile)
 
   return function teardown() {
-    for (const stop of stops.reverse()) stop()
+    stopMotion()
+    for (const feature of [...order].reverse()) stopFeature(feature.id)
     stopProfiler?.()
     document.body.removeAttribute('data-dsh-smooth-chat-features')
     document.body.removeAttribute(STYLE_STAMP_ATTR)

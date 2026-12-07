@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>wait badge: nothing until the wait runs long, then one badge beside the host line</title>
+<style>
+  .running { display: flex; align-items: center; gap: 4px; }
+</style>
+<div id="root"></div>
+<script src="./wait-line.js"></script>
+<script>
+const { installChatWait } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const settle = async () => { await frame(); await sleep(80); await frame() }
+
+/** The host running row, as alpha.4 renders it (RunningStatus.tsx). */
+function runningRow(since) {
+  const row = document.createElement('div')
+  row.className = 'running'
+  row.setAttribute('data-chat-running', '')
+  if (since !== null) row.dataset.since = String(since)
+  const status = document.createElement('span')
+  status.setAttribute('role', 'status')
+  status.textContent = '深度求索中'
+  const divider = document.createElement('span')
+  divider.setAttribute('aria-hidden', 'true')
+  const content = document.createElement('span')
+  const tail = document.createElement('span')
+  tail.setAttribute('aria-hidden', 'true')
+  const text = document.createElement('span')
+  text.textContent = '深度求索中，用时 22 秒'
+  content.append(tail, text)
+  row.append(status, divider, content)
+  document.getElementById('root').replaceChildren(row)
+  return { row, text }
+}
+
+const stop = installChatWait()
+
+const run = async () => {
+  // 1. A wait inside the session margin adds nothing at all: the host row is
+  //    exactly as the host wrote it.
+  const fresh = runningRow(null)
+  await settle()
+  const before = fresh.row.textContent
+  cases.push({
+    name: "a wait inside the margin leaves the host row untouched",
+    ok: fresh.row.querySelector("[data-dsh-claude-wait]") === null && before === "深度求索中深度求索中，用时 22 秒",
+    detail: JSON.stringify(before) + ", badge " + (fresh.row.querySelector("[data-dsh-claude-wait]") !== null),
+  })
+
+  // 2. Past the margin one badge joins the end of the row, and the host sentence
+  //    is still there, word for word.
+  const long = runningRow(Date.now() - 30_000)
+  await settle()
+  const badge = long.row.querySelector("[data-dsh-claude-wait]")
+  cases.push({
+    name: "a wait past the margin appends one badge, hiding nothing",
+    ok: badge !== null && /等待偏(久|慢) · \d+ 秒/.test(badge.textContent ?? "") && long.text.textContent === "深度求索中，用时 22 秒",
+    detail: (badge === null ? "no badge" : JSON.stringify(badge.textContent)) + ", host words " + JSON.stringify(long.text.textContent),
+  })
+  cases.push({
+    name: "the badge stands after the host line, not in place of it",
+    ok: badge !== null && long.row.lastElementChild === badge,
+    detail: badge === null ? "no badge" : "last child is the badge: " + (long.row.lastElementChild === badge),
+  })
+
+  document.getElementById("root").replaceChildren()
+  await settle()
+  cases.push({
+    name: "a row that leaves takes its badge with it",
+    ok: long.row.querySelector("[data-dsh-claude-wait]") === null,
+    detail: "badge " + (long.row.querySelector("[data-dsh-claude-wait]") !== null),
+  })
+
+  stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

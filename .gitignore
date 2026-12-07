@@ -11,3 +11,6 @@ test/dom/*.js
 .DS_Store
 Thumbs.db
 *.log
+
+# A headless browser profile a local probe left behind
+test/dom/.probe-profile-*/

@@ -1,11 +1,21 @@
-import { CHAT_RUNNING_SELECTOR, CONVERSATION_SCROLL_SELECTOR, FOLLOWING_TAIL_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
+import { CHAT_RUNNING_SELECTOR, CONVERSATION_SCROLL_SELECTOR, EXPANDED_ATTRIBUTE, FOLLOWING_TAIL_SELECTOR, THINK_ROW_SELECTOR } from '@dsh-smooth-chat/contracts/dom'
 import { observeMarker, observeMatches, observeSize } from '@dsh-smooth-chat/engine/bus'
 import { conversationColumn } from '@dsh-smooth-chat/engine/chat-dom'
 import { readerScrollPosition, readerScrollRevision, writeScroll } from '@dsh-smooth-chat/engine/scroll-owner'
 import { motionReduced } from '../../core/motion'
 import { createSlideAnimation } from './slide/animation'
 import { createHoldMark } from './slide/hold'
-import { FOLLOW_RUNNING_SELECTOR, GLIDE_GAP_SHARE, GLIDE_MAX_CARRY_PX, GLIDE_MAX_WRITE_PX, GLIDE_SETTLE_MS } from './slide/params'
+import {
+  FOLLOW_RUNNING_SELECTOR,
+  GLIDE_MAX_CARRY_PX,
+  GLIDE_GAP_SHARE,
+  GLIDE_MAX_WRITE_PX,
+  GLIDE_SETTLE_CARRY_PX,
+  GLIDE_SETTLE_MS,
+  GLIDE_SETTLE_SLIDE_MS,
+  GLIDE_WIDE_CARRY_PX,
+  GLIDE_WIDE_SLIDE_MS,
+} from './slide/params'
 import { stuckThinkHeaders } from './slide/stuck'
 import { slideDuration } from './slide/timing'
 
@@ -62,7 +72,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * that follows is the host's own baseline for it rather than a growth.
    */
   let resyncPending = false
-  /** When the last growth arrived, and the smoothed gap before it: the pulse a slide is timed to. */
+  /** When the last growth arrived, and the smoothed gap before it: the pace a slide is timed to. */
   let grewAt = 0
   let grewEvery = 0
 
@@ -72,7 +82,14 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * expanded thinking header so neither jumps while the column glides (D95).
    */
   const runningRows = observeMatches<HTMLElement>(CHAT_RUNNING_SELECTOR)
-  const thinkRows = observeMatches<HTMLElement>(THINK_ROW_SELECTOR)
+  /**
+   * The thinking rows that stand open, and only those. A row opens and closes by
+   * an attribute the match registry does not follow, and the registry's every
+   * read filters and sorts the whole list — on a long session that is every
+   * thinking row the transcript still holds, read once per piece of the answer
+   * (D95). A marker watches the attribute the rows actually turn on.
+   */
+  const openThinkRows = observeMarker<HTMLElement>(`${THINK_ROW_SELECTOR}[${EXPANDED_ATTRIBUTE}]`)
   /**
    * Whether content is arriving right now: the mark the host writes while it
    * streams. It rides the newest block — the answer the flow is writing — so
@@ -84,11 +101,18 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
   const streaming = () => {
     const flow = conversationColumn()
     if (flow === null) return false
+    // The registry answers first (upstream 573b1f7): a mark it holds is a `contains`
+    // per mark, where the block walk below is a subtree query per block. The walk is
+    // the fallback for a batch whose mark has not reached the registry yet.
+    const marks = runningMarks.all()
+    for (let i = 0; i < marks.length; i += 1) {
+      if (flow.contains(marks[i])) return true
+    }
     let block = flow.lastElementChild
     for (let at = 0; at < 3 && block !== null; at += 1, block = block.previousElementSibling) {
       if (block.querySelector(FOLLOW_RUNNING_SELECTOR) !== null) return true
     }
-    return runningMarks.all().some((mark) => flow.contains(mark))
+    return false
   }
 
   /**
@@ -105,14 +129,29 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const settling = () => !streaming() && performance.now() - streamEndedAt <= GLIDE_SETTLE_MS
 
+  /**
+   * What this follow saw, for a reader chasing a jump. Every refusal is counted
+   * at the guard that made it: a column that moved without a slide looks exactly
+   * like a column that was slid and landed in one frame.
+   */
+  const tally = {
+    reports: 0,
+    /** The largest single position write, in px: past GLIDE_MAX_WRITE_PX nothing is slid. */
+    movedMax: 0,
+    movedSum: 0,
+    slides: 0,
+    refused: { wide: 0, reader: 0, folding: 0, reduced: 0, submitting: 0, idle: 0, noTail: 0, zero: 0 },
+  }
+  ;(globalThis as { __dshSmoothChatFollow?: typeof tally }).__dshSmoothChatFollow = tally
+
   /** Whether this write is slid: the streaming mark is the gate. */
   const slideWanted = (flow: HTMLElement, moved: number) => {
     // The reader's animation choice means "no animation": nothing to slide.
-    if (motionReduced()) return false
+    if (motionReduced()) { tally.refused.reduced += 1; return false }
     // The reader's own message is taking its place: the host's jump to it
     // stands, and an entrance measured against the row's own box — the flight's
     // landing — would be moved by a slide's offset.
-    if (submissionHeld()) return false
+    if (submissionHeld()) { tally.refused.submitting += 1; return false }
     // A write arriving while the slide still runs belongs to the same follow,
     // even when the mark has just gone: the host's last write of a stream is
     // the one that shrinks the column, and standing down there drops the offset
@@ -120,16 +159,17 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // A write arriving just after the mark goes is still the answer's own: the
     // host settles the finished table with one shrink, and standing down there
     // lands that shrink in a single frame.
-    if (!streaming() && !slide.running() && !settling()) return false
-    if (readerAway()) return false
-    if (foldBusy()) return false
+    if (!streaming() && !slide.running() && !settling()) { tally.refused.idle += 1; return false }
+    if (readerAway()) { tally.refused.reader += 1; return false }
+    if (foldBusy()) { tally.refused.folding += 1; return false }
     // A shrink is the answer's own even when the mark has gone: the frame that
     // ends the stream still carries it, and the follow mark is dropped first.
     if (moved < 0) return true
     // The host's own mark that it follows the end, an attribute read: without
     // it this frame's growth was not pinned, and sliding would move content
     // that never went up.
-    return flow.closest(FOLLOWING_TAIL_SELECTOR) !== null
+    if (flow.closest(FOLLOWING_TAIL_SELECTOR) === null) { tally.refused.noTail += 1; return false }
+    return true
   }
 
   /**
@@ -147,9 +187,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    * offset, so it gets the same slide reversed, started in the same frame: the
    * two cancel and it stands.
    */
-  const startSlide = (flow: HTMLElement, scroller: Element | null, wrote: number) => {
+  const startSlide = (flow: HTMLElement, scroller: Element | null, wrote: number, carry = GLIDE_MAX_CARRY_PX, duration = 0) => {
     // The carried distance is the blank band above the column's first row (params.ts).
-    const from = Math.max(-GLIDE_MAX_CARRY_PX, Math.min(GLIDE_MAX_CARRY_PX, slide.carried() + wrote))
+    const from = Math.max(-carry, Math.min(carry, slide.carried() + wrote))
     // Nothing left to pay back: the write stands as the host made it.
     if (Math.abs(from) <= 0.5) {
       slide.stop()
@@ -158,8 +198,8 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     const counters: HTMLElement[] = []
     const pinned = runningRows.all().find((row) => flow.contains(row)) ?? null
     if (pinned !== null) counters.push(pinned)
-    for (const header of stuckThinkHeaders(flow, scroller, thinkRows.all())) counters.push(header)
-    slide.start(flow, counters, from, slideDuration(from, grewEvery))
+    for (const header of stuckThinkHeaders(flow, scroller, openThinkRows.all())) counters.push(header)
+    slide.start(flow, counters, from, duration > 0 ? duration : slideDuration(from, grewEvery))
   }
 
   /**
@@ -203,6 +243,12 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
    */
   const holdCheck = () => {
     if (foldBusy() && !readerAway()) {
+      // A door owns the height while it moves. A slide still carrying a distance
+      // draws the column below its place, and the body the door is opening then
+      // reaches past the bottom of that offset: the opened row overlaps what
+      // follows it. The slide lands here instead, and the host's own write stands
+      // as the door's height change already masks the step.
+      slide.stop()
       sync()
       if (column !== null) hold.mark(column)
       return
@@ -254,6 +300,9 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // Sibling rows can change the pin by less or more than the column grew.
     // Compensate the host's actual position write, not only the column's delta.
     const moved = lastScrollTop === null || scrollTop === null ? 0 : scrollTop - lastScrollTop
+    tally.reports += 1
+    tally.movedSum += Math.abs(moved)
+    if (Math.abs(moved) > tally.movedMax) tally.movedMax = Math.abs(moved)
     lastScrollTop = scrollTop
     lastReaderRevision = revision
     holdCheck()
@@ -272,22 +321,44 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
     // The reader's own travel is the reader's: a slide would answer it as if the
     // host had pinned this growth, and land the content away from the finger.
     if (readerMoved) return
-    if (moved === 0) return
+    if (moved === 0) { tally.refused.zero += 1; return }
     if (baseline) return
-    // A write wider than any slide answers is a reposition or an expansion, not
-    // a piece of the answer: it stands, and the slide it interrupts is dropped
-    // with it. Sliding it would draw the column hundreds of pixels below its
-    // place, and the gap that opens above the first row is exactly that.
+    // A write wider than an ordinary slide carries is a reposition or an
+    // expansion, not a piece of the answer: it stands, and the slide it
+    // interrupts is dropped with it. Sliding it would draw the column hundreds
+    // of pixels below its place, and the gap that opens above the first row is
+    // exactly that.
+    //
+    // Two wide writes are the answer's own and are slid on a longer stretch: an
+    // answer filling its first screens is laid down in bursts the host mounts
+    // whole, and the block that collapses as the stream ends lands hundreds of
+    // pixels at once. A table laid out in one piece is the first shape, and
+    // standing it is the column jumping up by a whole table.
     if (Math.abs(moved) > GLIDE_MAX_WRITE_PX) {
-      slide.stop()
+      if (!slideWanted(flow, moved)) {
+        tally.refused.wide += 1
+        slide.stop()
+        return
+      }
+      if (moved > 0 && streaming()) {
+        tally.slides += 1
+        startSlide(flow, scroller, moved, GLIDE_WIDE_CARRY_PX, GLIDE_WIDE_SLIDE_MS)
+        return
+      }
+      if (!settling()) {
+        tally.refused.wide += 1
+        slide.stop()
+        return
+      }
+      tally.slides += 1
+      startSlide(flow, scroller, moved, GLIDE_SETTLE_CARRY_PX, GLIDE_SETTLE_SLIDE_MS)
       return
     }
-    // The gap between arrivals is the pulse a slide is timed to: a slide that
-    // outlives that gap is still moving when the next piece lands, and starts
-    // its restart from a distance it had not paid back yet, so the column is
-    // drawn further below the tail with every piece. A faster arrival bounds
-    // the slide at once; a slower one eases toward its own pace. Only arrivals
-    // set it — a shrink is not a piece of the answer.
+    // The gap between arrivals is the pace a slide is timed to, so the column
+    // moves at the speed the answer arrives at instead of a pace of its own: a
+    // faster arrival bounds the slide at once, a slower one eases toward its
+    // own. A slide that outlives the gap is still moving when the next piece
+    // lands, and restarts from a distance it had not paid back.
     if (moved > 0) {
       const at = performance.now()
       if (grewAt > 0) {
@@ -297,6 +368,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       grewAt = at
     }
     if (!slideWanted(flow, moved)) return
+    tally.slides += 1
     startSlide(flow, scroller, moved)
   }
 
@@ -316,7 +388,7 @@ export function createStreamSlide(options: { foldBusy: () => boolean, submission
       grewAt = 0
       grewEvery = 0
       runningRows.release()
-      thinkRows.release()
+      openThinkRows.release()
       runningMarks.release()
       column = null
     },

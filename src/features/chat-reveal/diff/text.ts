@@ -21,9 +21,14 @@ function commonTail(left: string, right: string) {
 }
 
 /**
- * How many leading characters the batch left untouched, read off the nodes: a
- * node that kept its place and its text carries unchanged characters, and only
- * the node a batch really rewrote is compared by its own characters.
+ * How many leading characters the batch left untouched.
+ *
+ * A node that kept its place and its text carries unchanged characters without
+ * being read. A node the host REPLACED is compared by its characters: the host
+ * rewrites the block it is still writing (one childList record, one node out,
+ * one node in), and stopping at the first replaced node made the whole tail of
+ * the answer look rewritten — which the diff budget then dropped, so an answer
+ * written this way never faded at all.
  */
 export function commonPrefix(previous: RevealSnapshot | undefined, entries: readonly RevealTextEntry[]) {
   if (previous === undefined) return 0
@@ -34,7 +39,6 @@ export function commonPrefix(previous: RevealSnapshot | undefined, entries: read
     const kept = before[index]
     const next = entries[index]
     if (kept === undefined || next === undefined) break
-    if (kept.node !== next.node) break
     if (kept.data === next.data) {
       prefix = next.start + next.data.length
       continue

@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>process follow: a capped body that falls behind is walked back to its end</title>
+<style>
+  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; }
+  #host { width: 600px; }
+  #body { max-height: 200px; overflow-y: auto; }
+  .row { height: 24px; }
+</style>
+<div id="host"><div data-step-process><div id="body" data-step-process-body><div id="content" data-step-process-content></div></div></div></div>
+<script src="./process-follow.js"></script>
+<script>
+const {
+  createChatProcessFollow, easeScrollToEndFor, joinScrollOwner, adoptSkin,
+  PACKAGE_NAME, QUIET_ATTR, READER_HOLD_ATTR, SKIN_CLASS_PREFIX, STYLE_STAMP_ATTR,
+} = window.Verify
+
+// The engine refuses to run before the skin hands its vocabulary over (skin.ts).
+// The page's own entry does this; a bare fixture has to stand in for it.
+adoptSkin({
+  packageName: PACKAGE_NAME,
+  classPrefix: SKIN_CLASS_PREFIX,
+  stamp: STYLE_STAMP_ATTR,
+  quiet: QUIET_ATTR,
+  readerHold: READER_HOLD_ATTR,
+  motionReduced: () => false,
+})
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+const body = document.getElementById("body")
+const content = document.getElementById("content")
+
+function addRows(count) {
+  for (let i = 0; i < count; i += 1) {
+    const row = document.createElement("div")
+    row.className = "row"
+    row.textContent = "输出 " + (content.children.length + 1)
+    content.append(row)
+  }
+}
+
+/** How far the body still is from its own end. */
+function gap() {
+  return body.scrollHeight - body.clientHeight - body.scrollTop
+}
+
+addRows(40)
+
+const stop = createChatProcessFollow()
+
+const run = async () => {
+  await frame()
+  await sleep(80)
+  cases.push({
+    name: "the body is capped and can scroll",
+    ok: body.scrollHeight > body.clientHeight + 1,
+    detail: `content ${body.scrollHeight}px against box ${body.clientHeight}px`,
+  })
+
+  // A body that fell behind: the reader is not holding it, and new content keeps
+  // arriving below. The follow walks the position back to the end.
+  body.scrollTop = 0
+  await frame()
+  await sleep(40)
+  const behind = gap()
+  addRows(10)
+  await frame()
+  await sleep(400)
+  const after = gap()
+  cases.push({
+    name: "a body that fell behind is walked to its end",
+    ok: after < behind / 2,
+    detail: `gap ${behind.toFixed(0)}px before, ${after.toFixed(0)}px after the content grew`,
+  })
+
+  // The ease is the half that broke first: `easeScrollFor` asks the skin for the
+  // reduced-motion answer, and a page that never adopted one throws inside the
+  // ResizeObserver callback — which the browser swallows, so the follow looks
+  // dead instead of broken. Asked directly, it has to move the position.
+  const leave = joinScrollOwner()
+  body.scrollTop = 0
+  await frame()
+  await sleep(40)
+  const direct = easeScrollToEndFor(body, 'process', () => true)
+  await sleep(300)
+  cases.push({
+    name: "the ease moves a bare body when asked directly",
+    ok: direct && body.scrollTop > 0,
+    detail: `claimed ${direct}, scrollTop ${body.scrollTop.toFixed(0)}`,
+  })
+  leave()
+
+  // A body at its end stays there: nothing to walk.
+  body.scrollTop = body.scrollHeight
+  await frame()
+  await sleep(60)
+  addRows(6)
+  await frame()
+  await sleep(300)
+  cases.push({
+    name: "a body already at its end is not dragged",
+    ok: gap() >= 0 && gap() < 120,
+    detail: `gap ${gap().toFixed(0)}px after six more rows`,
+  })
+
+  stop()
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

@@ -1,0 +1,247 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reveal: an overloaded batch fades nothing and owes no rebuild</title>
+<style>
+  #host { width: 420px; font: 15px/1.6 system-ui, sans-serif; }
+</style>
+<div id="host"></div>
+<script src="./overload.js"></script>
+<script>
+const { createRevealScanner, createRevealState, CHAT_REVEAL_OVERLOAD_RECORDS } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** The engine's own state, with the hooks a scan calls. */
+const state = createRevealState()
+let painted = []
+const scan = createRevealScanner(state, {
+  runColour: { queue() {}, flush() {} },
+  paint(_now, _fromFrame, fresh) { painted.push(fresh === undefined ? 'all' : fresh.length) },
+})
+
+/** A streaming container standing in the page. */
+const container = () => {
+  const host = document.getElementById('host')
+  const node = document.createElement('div')
+  node.setAttribute('data-streaming', '')
+  node.textContent = '开头的一段文字，用来把索引撑起来。'
+  host.replaceChildren(node)
+  return node
+}
+
+/** Watch one node's batch the way the bus does, and hand the scan what it saw. */
+const record = (node, mutate) => {
+  const seen = []
+  const watch = new MutationObserver(records => { seen.push(...records) })
+  watch.observe(node, { childList: true, subtree: true, characterData: true })
+  mutate()
+  return new Promise(resolve => setTimeout(() => {
+    watch.takeRecords().forEach(r => {})
+    watch.disconnect()
+    resolve(seen.concat(watch.takeRecords ? [] : []))
+  }, 0))
+}
+
+const run = async () => {
+  // 1. An ordinary batch fades its characters in.
+  {
+    const node = container()
+    await sleep(30)
+    scan(null)
+    painted = []
+    node.textContent += '新'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    cases.push({
+      name: 'an ordinary batch paints its new characters',
+      ok: painted.length === 1 && painted[0] > 0,
+      detail: 'painted ' + JSON.stringify(painted),
+    })
+  }
+
+  // 2. An overloaded batch paints nothing...
+  {
+    const node = document.getElementById('host').firstElementChild
+    painted = []
+    node.textContent += '又'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]), true)
+    cases.push({
+      name: 'an overloaded batch paints nothing',
+      ok: painted.length === 0,
+      detail: 'painted ' + JSON.stringify(painted),
+    })
+  }
+
+  // 2b. An overloaded batch that CAN carry its index forward keeps its fade.
+  //     This is the shape a markdown table has: a row lands as many records at
+  //     once, but the text only grew at the tail. Skipping the fade here made
+  //     every table appear as a solid block while the paragraphs around it
+  //     faded — the block-by-block answer a reader reports.
+  {
+    const node = document.getElementById('host').firstElementChild
+    await sleep(30)
+    scan(null)
+    painted = []
+    // The same text node grows: the index extends instead of being rebuilt.
+    const tail = node.firstChild
+    tail.data += '表'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: tail }]]]), true)
+    cases.push({
+      name: 'an overloaded batch that grew the tail keeps its fade',
+      ok: painted.length === 1 && painted[0] > 0,
+      detail: 'painted ' + JSON.stringify(painted),
+    })
+  }
+
+  // 3. ...and the batch after it still knows where the text stood: the index
+  // was carried forward, so the character the overload skipped is not faked
+  // into the fade, and the next one is painted from the right place.
+  {
+    const node = document.getElementById('host').firstElementChild
+    painted = []
+    node.textContent += '三'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    const snapshot = state.textSnapshots.get(node)
+    const text = (snapshot?.entries ?? []).map(entry => entry.data).join('')
+    cases.push({
+      name: 'the index still matches the page after an overloaded batch',
+      ok: painted.length === 1 && text === node.textContent,
+      detail: 'index "' + text + '" vs page "' + node.textContent + '", painted ' + JSON.stringify(painted),
+    })
+  }
+
+  // 4. An overloaded batch that would need a full rebuild skips it instead of
+  // paying O(message) on top of the host's own task; the next batch rebuilds
+  // once and is correct.
+  {
+    const node = document.getElementById('host').firstElementChild
+    const before = state.textSnapshots.get(node)
+    // A rewrite from the middle: the index cannot be extended, it has to be walked.
+    const head = node.firstChild
+    head.data = '改写过的开头。'
+    await sleep(30)
+    painted = []
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: head }]]]), true)
+    const during = state.textSnapshots.get(node)
+    const skipped = during === before
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: head }]]]))
+    const after = state.textSnapshots.get(node)
+    const text = (after?.entries ?? []).map(entry => entry.data).join('')
+    cases.push({
+      name: 'an overloaded rebuild waits for the next batch instead of walking the message',
+      ok: skipped && text === node.textContent,
+      detail: 'skipped ' + skipped + ', index "' + text + '" vs page "' + node.textContent + '"',
+    })
+  }
+
+  // 4b. The host rewrites the block it is still writing: one childList record,
+  // one text node out, one in. The prefix must run THROUGH the replaced node's
+  // characters — stopping at it made the whole tail of the answer look
+  // rewritten, which the diff budget then dropped, so an answer written this way
+  // never faded at all.
+  {
+    const node = container()
+    await sleep(30)
+    scan(null)
+    painted = []
+    const seen = []
+    const watch = new MutationObserver(records => { seen.push(...records) })
+    watch.observe(node, { childList: true, subtree: true, characterData: true })
+    // The index must need a rebuild for this to be the shape that matters: the
+    // scanner extends its index only for a batch that grew the tail node, and a
+    // replaced node is what the host does while it writes a block.
+    node.appendChild(document.createTextNode('先补一个节点，让索引的尾巴换掉。'))
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'childList', target: node, addedNodes: [node.lastChild], removedNodes: [] }]]]))
+    const next = (node.textContent ?? '') + '接着写下来的新内容。'
+    node.replaceChildren(document.createTextNode(next))
+    await sleep(30)
+    const records = [...seen, ...watch.takeRecords()]
+    watch.disconnect()
+    scan(new Set([node]), new Map([[node, records]]))
+    // The whole point is WHICH characters were queued: the new tail, and only
+    // it. Counting segments was not enough — the old code dropped the batch at
+    // the diff budget and this case still passed, because a batch with no
+    // segments and a batch with the right ones both paint once.
+    const runs = state.liveRuns.map(run => ({ start: run.start, end: run.start + run.length }))
+    const text = node.textContent ?? ''
+    const tail = text.indexOf('接着写下来的新内容。')
+    const covered = runs.filter(run => run.start >= tail).reduce((sum, run) => sum + (run.end - run.start), 0)
+    cases.push({
+      name: 'a batch that replaces the text node fades exactly its new characters',
+      ok: runs.length > 0 && tail > 0 && covered === '接着写下来的新内容。'.length,
+      detail: 'records ' + records.map(r => r.type + ':' + r.addedNodes.length + '+' + r.removedNodes.length).join('|')
+        + ', runs ' + JSON.stringify(runs) + ', tail at ' + tail + ', covered ' + covered,
+    })
+  }
+
+  // 5. A batch that arrives after a long gap is still an ordinary batch. The
+  // engine used to call it overloaded because the gap to the previous batch was
+  // over a tenth of a second — which on a host that shows one tool call at a
+  // time is every batch that follows a tool call, so an answer written between
+  // tool calls lost its fade entirely.
+  {
+    const node = container()
+    await sleep(30)
+    scan(null)
+    painted = []
+    node.textContent += '一'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    // The gap the old clause measured: far longer than its threshold.
+    await sleep(400)
+    node.textContent += '二'
+    await sleep(30)
+    painted = []
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    cases.push({
+      name: 'a batch after a long gap still paints its characters',
+      ok: painted.length === 1 && painted[0] > 0,
+      detail: 'painted ' + JSON.stringify(painted) + ' after a 400ms gap',
+    })
+  }
+
+  // 6. The host drops the streaming mark for a frame and puts it back: the
+  // snapshot must survive, or the rest of a long answer is read as history and
+  // never fades again. This is the 'the summary sometimes does not fade' bug.
+  {
+    const node = container()
+    // Past the first-sight limit: without the grace this text would be history.
+    node.textContent = '长'.repeat(300)
+    await sleep(30)
+    scan(null)
+    painted = []
+    // The mark goes and comes back within one batch, as a re-render does.
+    node.removeAttribute('data-streaming')
+    await sleep(30)
+    scan(null)
+    node.setAttribute('data-streaming', '')
+    node.textContent += '新'
+    await sleep(30)
+    scan(new Set([node]), new Map([[node, [{ type: 'characterData', target: node.firstChild }]]]))
+    cases.push({
+      name: 'a container that blinked out of streaming keeps its snapshot and still fades',
+      ok: painted.length === 1 && painted[0] > 0,
+      detail: 'painted ' + JSON.stringify(painted) + ' after the mark blinked',
+    })
+  }
+
+  // 7. The threshold the engine uses is the one the params name.
+  cases.push({
+    name: 'the overload threshold is the one the engine reads',
+    ok: CHAT_REVEAL_OVERLOAD_RECORDS === 120,
+    detail: 'threshold ' + CHAT_REVEAL_OVERLOAD_RECORDS
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? 'PASS' : 'FAIL'
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: 'the run threw', ok: false, detail: String(error && error.stack || error) }] } })
+</script>

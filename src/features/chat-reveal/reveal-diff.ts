@@ -8,6 +8,7 @@ import {
   CHAT_REVEAL_FIRST_SIGHT_LIMIT,
   CHAT_REVEAL_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
+  CHAT_REVEAL_SKIP_SELECTOR,
   CHAT_REVEAL_SNAPSHOT_GRACE_MS,
   CHAT_REVEAL_STEPS,
 } from './reveal-params'
@@ -275,6 +276,8 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // Iteration is by code point, so a surrogate pair is one segment;
       // whitespace takes no segment of its own but still advances the offset.
       const touchedElements = new Set<Element>()
+      /** Whether an element sits inside a region the fade must not reach, read once per scan. */
+      const excluded = new Map<Element, boolean>()
       for (const range of addedRanges) {
         for (let index = revealEntryAt(entries, range.start); index < entries.length; index += 1) {
           const entry = entries[index]!
@@ -282,6 +285,15 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
           const begin = Math.max(range.start, entry.start)
           const end = Math.min(range.end, entry.start + entry.node.data.length)
           const element = entry.node.parentElement
+          // Code, links and formulas arrive solid (CHAT_REVEAL_SKIP_SELECTOR).
+          if (element !== null) {
+            let skip = excluded.get(element)
+            if (skip === undefined) {
+              skip = element.closest(CHAT_REVEAL_SKIP_SELECTOR) !== null
+              excluded.set(element, skip)
+            }
+            if (skip) continue
+          }
           let offset = begin
           for (const character of entry.node.data.slice(begin - entry.start, end - entry.start)) {
             if (character.trim().length === 0) {

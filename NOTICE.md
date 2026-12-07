@@ -29,4 +29,6 @@ repository, and the lobe-icons attribution that went with it is no longer owed.
 - `packages/dsh-stream-focus/src/client/pacing.ts` 的 `nextRevealLength` → `src/features/chat-tempo/pace.ts` 的 `nextRevealLength`（同一公式：步长与余量成正比、100ms 追平、帧时长 32ms 封顶）
 - `packages/dsh-stream-focus/src/client/paced-body.tsx` 的每帧循环形状（60Hz 上限、3 帧慢于 34ms 后降级、只追加才平滑）→ `src/features/chat-tempo/chat-tempo.ts`
 
+- `packages/dsh-stream-focus/src/client/highlight-fade.ts` 的 `SKIP` 列表 → `src/features/chat-reveal/reveal-params.ts` 的 `CHAT_REVEAL_SKIP_SELECTOR`
+
 移植时的改动：上游只对思考正文（`conversation.chat.reasoning.body`）做真节奏，助手正文因为「没有 content Factory」改用底边遮罩 + 外滚钉底（其 `normal-smoothing.ts` 注释原话）。本插件已经用 `entry.component` 接管了助手行，所以助手正文也能做真节奏——这是上游缺的那一个把手。

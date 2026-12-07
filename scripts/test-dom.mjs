@@ -31,6 +31,7 @@ const PAGES = [
   { page: 'message-fold.html', entry: 'message-fold-entry.ts', bundle: 'message-fold.js' },
   { page: 'sodium.html', entry: 'sodium-entry.ts', bundle: 'sodium.js' },
   { page: 'reveal-gaps.html', entry: 'reveal-gaps-entry.ts', bundle: 'reveal-gaps.js' },
+  { page: 'reveal-skip.html', entry: 'reveal-skip-entry.ts', bundle: 'reveal-skip.js' },
   { page: 'reveal-blank.html', entry: 'reveal-blank-entry.ts', bundle: 'reveal-blank.js' },
   { page: 'table-capped.html', entry: 'table-capped-entry.ts', bundle: 'table-capped.js' },
   { page: 'table-pin.html', entry: 'table-pin-entry.ts', bundle: 'table-pin.js' },

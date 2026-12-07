@@ -1,5 +1,48 @@
 # 开发日志
 
+## 0.5.25-ci — 2026-12-07 (branch `ci`)
+
+### 淡入不再进代码块、链接与公式
+
+照 `dsh-stream-focus` 的 `HighlightFade` 补了它那条 `SKIP` 列表。本仓的 `chat-reveal` 之前**没有任何跳过列表**——范围直接从流式容器里的文本节点建，所以围栏代码、链接文字、KaTeX 里的字符也会淡。
+
+### 先说为什么要改
+
+不是口味问题。反向验证（去掉护栏重跑夹具）三条全红，报的正是「a range starts inside `<code>` / `<a>` / `.katex`」——**回退前确实在淡**。三种都读作渲染故障：围栏有自己的语法配色；链接文字是一整段，淡一半等于两段亮度；KaTeX 自己排 span 定位，跨它们注册范围会画到错位置。
+
+### 改在哪
+
+```
+src/features/chat-reveal/reveal-params.ts   新增  CHAT_REVEAL_SKIP_SELECTOR = 'code,pre,a,.katex,script,style'
+src/features/chat-reveal/reveal-diff.ts     新增  命中的条目整条跳过，按元素每扫描缓存一次
+test/dom/reveal-skip.html                   新增  4 条（含一条防真空的对照）
+```
+
+落点在创建段落的循环里、`entry.node.parentElement` 已知之后，所以**只在有新增字符的条目上**做一次 `closest()`，一张表里按元素缓存（`excluded` Map），一批通常一两个元素。没有把 `closest()` 放到整条消息的遍历上——那是热路径上的 O(全文)。
+
+### 夹具里的一条防真空
+
+第一条断言是「段落确实淡」：否则三条 `!fades(...)` 在淡入整体失效时会全绿地假通过。写这条时撞到一个真错——我按 `dsh-claude-reveal-` 过滤高亮名，实际前缀是 `dsh-claude-tok-`，于是 `0 range(s)`，四条里只有那条对照红了。前缀是从 `constants.ts:65` 查实的。
+
+### 规模与验证
+
+`lib/client.js` 341623 → **342029** bytes（+406）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114 → 118/118**（新增 reveal-skip 4 条）；零引用导出 0；`check:host` 三版本 44 标记有据。
+
+反向验证：移掉 `if (skip) continue` → 三条红（115/118），改回 → 118/118。
+
+### 这一轮评估过但不取的
+
+| 上游 | 结论 |
+| --- | --- |
+| `pacing` / `paced-body` | 上一版已移植（`chat-tempo`） |
+| `live-transcript` 的 `[data-chat-following-tail]` | 本仓 `contracts/dom.ts:44` 早有，`stream-slide` 在用 |
+| `normal-smoothing` 的底边遮罩 | 它存在的理由是「助手正文没法节奏」，真节奏做完后多余 |
+| `follow-steward` 的 `nextFollowTop` | 本仓 `scroll-owner` 管的是「谁有权写位置」，比缓动更深 |
+| `decision` / `conductor` / `flat-rows`（28KB） | 做的是「自动展开运行中的思考」，与第 3 轮定的「思考默认不展开」直接冲突 |
+
+### 顺带查实的一条
+
+`mode-policy` 说明宿主四种 Work details 模式里 `compact`/`standard` 走分组行、`detailed`/`verbose` 走扁平行；宿主 `stepRunsGrouped(grouping, turnOpen, deferCollapse)` 也确认运行中的 turn 只有 `collapsed` 才分组。所以本仓以分组形状为判据的特性（`chat-fold`、`process-summary`、`chat-wait` 的过程体）在那两个模式下静默不生效——**这是那两个模式的语义，不是缺陷**。
 ## 0.5.24-ci — 2026-12-07 (branch `ci`)
 
 ### 助手正文改由插件自己的时钟推进：交付的空档被余量盖住

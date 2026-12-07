@@ -61,6 +61,17 @@ export const CHAT_REVEAL_OVERLOAD_RECORDS = 120
 // The gap clause that stood here is gone: a gap says nothing about the batch in
 // hand, and on a host that shows one tool call at a time it silenced the fade
 // for every batch that followed a tool call. See reveal-engine.ts.
+/**
+ * Where the fade must not reach.
+ *
+ * A character that arrives faint inside a code fence, a link or a formula reads
+ * as a rendering fault rather than as arrival: the fence has its own syntax
+ * colours, a link's text is one run that a fade splits into two brightnesses, and
+ * KaTeX positions its own spans so a range across them paints at the wrong
+ * place. Ported from dsh-stream-focus's `highlight-fade` SKIP list.
+ */
+export const CHAT_REVEAL_SKIP_SELECTOR = 'code,pre,a,.katex,script,style'
+
 /** The most characters a diffed rewrite may add and still animate. */
 export const CHAT_REVEAL_LOCAL_REWRITE_LIMIT = 64
 

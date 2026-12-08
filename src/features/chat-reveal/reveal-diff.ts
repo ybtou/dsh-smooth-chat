@@ -357,19 +357,23 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // room at zero, which put a whole batch inside one step. Spacing below a
       // step is indistinguishable from no spacing at all.
       //
-      // The backlog is bounded by the clock instead: it may stand at most one
-      // fade ahead of the wall, so a batch whose tail runs past that starts from
-      // now and lets the order slip rather than making the tail wait for good.
-      const start = Math.max(now, state.cursor)
+      // A character may wait at most one fade before its own fade starts: past
+      // that the backlog is dropped rather than queued, since text sitting faint
+      // while the stream runs ahead of it reads as a stuck answer. The cap closes
+      // the queue per character, as dsh-claude-style does, so a batch that
+      // outran the fade loses only the spacing of its tail and keeps the spacing
+      // of everything ahead of it; capping the clock instead would restart the
+      // whole batch at once, which is the block this spacing exists to prevent.
+      const latest = now + CHAT_REVEAL_MS
       const step = revealStagger(batchCount, CHAT_REVEAL_MS, stepMs)
-      let cursor = start
+      let start = Math.max(now, state.cursor)
       for (let slot = batchStart; slot < createdRuns.length; slot += 1) {
         const run = createdRuns[slot]
         if (run === undefined) continue
-        run.bornAt = cursor
-        cursor += step
+        run.bornAt = Math.min(start, latest)
+        start += step
       }
-      state.cursor = Math.min(cursor, now + CHAT_REVEAL_MS)
+      state.cursor = Math.min(start, latest)
     }
     if (createdRuns.length === 0) return
     // A new character has to carry the faintest step within the same frame.

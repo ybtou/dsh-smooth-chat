@@ -112,18 +112,25 @@ export function installChatFoldGlide() {
     target.click()
   }
 
-  /** Pull the element out to the height it now has: the roll carries its own duration and easing. */
-  const rollOpen = (target: HTMLElement, from: number, body: HTMLElement) => {
-    // Ceilinged by the host: the height is the host's to move, and a roll to the
-    // content's own height would be undone right after it ends.
-    if (foldHeightCapped(target)) return null
-    const height = inPagePixels(target.getBoundingClientRect().height)
+  /**
+   * Roll the held element out to the height its content turned out to have.
+   *
+   * @param target - the element the caller is already holding at `from`.
+   * @param from - the height the roll starts from.
+   * @param body - the element whose opacity rides the roll.
+   * @param release - takes the caller's hold off; called when the roll ends.
+   * @param height - the content's height, as the wait measured it.
+   * @param reach - how much of the element the viewport shows, read before the hold.
+   * @returns the roll, or null when there is nothing to open.
+   */
+  const rollOpen = (target: HTMLElement, from: number, body: HTMLElement, release: () => void, height: number, reach: number) => {
     if (height <= from) return null
-    const restore = foldBeginHeightClip(target)
     // The ancestors are the boxes this roll is growing, and until it ends they
     // still clip the body to the header's own height: measuring the reach through
     // them would count the whole body as offscreen. The viewport is the bound.
-    const { roll: growing, duration } = foldRoll(target, from, height, () => foldVisibleReach(target, false))
+    // The reach was read before the hold went on: the held box is `from` tall and
+    // would report a reach of nothing, squeezing the whole movement into a tenth.
+    const { roll: growing, duration } = foldRoll(target, from, height, () => reach)
     // The body content fades in together with the height roll, so a tool card's
     // nested rows do not snap in while the frame grows. `backwards` keeps it at
     // zero opacity before its first paint (no flash) until the roll resumes.
@@ -167,7 +174,7 @@ export function installChatFoldGlide() {
     growing.onfinish = () => {
       growing.cancel()
       fade.cancel()
-      restore()
+      release()
     }
     return growing
   }
@@ -220,10 +227,46 @@ export function installChatFoldGlide() {
   const openBody = (watch: FoldWatch, target: HTMLElement, from: number, body: HTMLElement) => {
     const streaming = target.closest(`[${ROW_PHASE_ATTRIBUTE}="${RUNNING_STATE}"]`) !== null
     cancelShaping?.()
-    cancelShaping = openWhenShaped(target, from, !streaming, () => {
+    // Ceilinged by the host: the height is the host's to move, and a roll to the
+    // content's own height would be undone right after it ends. Read on the box
+    // as the host laid it out, before anything here holds it down.
+    if (foldHeightCapped(target)) return
+    // What the roll's first tenth is spent on, read while the box still stands.
+    const reach = foldVisibleReach(target, false)
+    // Hold the door shut from this frame. React inserted the body at its full
+    // height, and the rows below it are already pushed down by that much: left
+    // standing for the frames the wait takes, they sit there, and when the roll
+    // starts from `from` they jump back and then travel down again — the hop a
+    // reader reports as the content below an expanding row jumping. The hold is
+    // the roll's own first keyframe, applied before the first paint.
+    const restore = foldBeginHeightClip(target)
+    target.style.height = `${from}px`
+    // A border-box height cannot take the target's own padding away, so the hold
+    // would still stand a few pixels tall — and the roll, whose keyframes animate
+    // that padding from nought, would then start below where the hold stood. Both
+    // ends of the hold take it with them.
+    const paddingTop = target.style.paddingTop
+    const paddingBottom = target.style.paddingBottom
+    target.style.paddingTop = '0px'
+    target.style.paddingBottom = '0px'
+    const release = () => {
+      target.style.height = ''
+      target.style.paddingTop = paddingTop
+      target.style.paddingBottom = paddingBottom
+      restore()
+    }
+    const stop = openWhenShaped(target, from, !streaming, (contentHeight) => {
       cancelShaping = null
-      stopSettleWait = replaceWait(stopSettleWait, foldSettleAfter(watch, rollOpen(target, from, body)))
+      const roll = rollOpen(target, from, body, release, contentHeight, reach)
+      // No roll takes the hold over: the door has to be let go of here, or it
+      // stays shut for good.
+      if (roll === null) release()
+      stopSettleWait = replaceWait(stopSettleWait, foldSettleAfter(watch, roll))
     })
+    cancelShaping = () => {
+      stop()
+      release()
+    }
   }
 
   /** React inserted the body the intent was waiting for (or this intent is dead). */

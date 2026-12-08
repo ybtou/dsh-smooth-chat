@@ -110,15 +110,20 @@ async function run() {
     })
   }
 
-  // 5. Nothing to open: a body at or below the starting height never opens.
+  // 5. Nothing to open: the wait reports the height and lets the caller decide,
+  // because the caller is holding the door shut and has to let go of it either way.
   {
     const body = document.createElement('div')
     document.getElementById('root').replaceChildren(body)
-    let opens = 0
-    openWhenShaped(body, 0, true, () => { opens += 1 })
-    openWhenShaped(body, 8, true, () => { opens += 1 })
+    const reported = []
+    openWhenShaped(body, 0, true, height => { reported.push(height) })
+    openWhenShaped(body, 8, true, height => { reported.push(height) })
     await sleep(200)
-    cases.push({ name: 'a body with no height to open is left alone', ok: opens === 0, detail: `opened ${opens} times` })
+    cases.push({
+      name: 'a body with no height to open reports itself once',
+      ok: reported.length === 2 && reported.every(height => height <= 8),
+      detail: `reported ${JSON.stringify(reported)}`,
+    })
   }
 
   // 6. Cancelling the wait stops the roll from starting.

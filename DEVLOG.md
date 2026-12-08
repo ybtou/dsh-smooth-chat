@@ -1,5 +1,66 @@
 # 开发日志
 
+## 0.5.33-dev — 2026-12-08 (branch `dev`)
+
+### 展开时下面那一行会向下跳一下再继续展开
+
+用户报：展开时，展开部分**以下的内容**会向下跳动一瞬间，再继续展开动画。
+
+### 先验证，再改（这次推翻了自己的假设）
+
+第一次假设是「`flush` 订阅缺 `beforePaint: true`，所以绘制之后才跑」。写夹具量了：
+
+```
+✔ 重批次在绘制前到达 beforePaint 订阅者
+✖ 同一批次到达普通订阅者只在绘制后 —— 实测：绘制前就到了
+```
+
+80 行、400 行都一样。原因：`scheduleDispatch` 用 `setTimeout(0)`，而延后任务**可能跑在下一个渲染机会之前**——「延后」不等于「绘制后」。所以加 `beforePaint: true` 什么都不改。那个夹具量错了，已删。
+
+### 真正的机制
+
+`openWhenShaped` 每次 `read()` 读到的都是**天然全高**——等待期间没有任何东西压着高度。夹具量了下面那一行的位移：
+
+```
+身体一插入 → 下面那一行被顶下去（滚合还不存在）
+等待的 1–4 帧 → 一直顶在那里
+rollOpen 建动画 → 从 from 开始长 → 下面内容跳回 0，再跟着长下去
+```
+
+**闪的不是身体，是它把下面的内容顶下去又弹回来。** 这解释了为什么之前那版 opacity 保持没用——它只挡住身体自己的像素，挡不住布局位移。
+
+### 改法：等待之前就把门按住
+
+`openBody` 在进入等待**之前**先把目标裁到 `from`，让下面那一行从头到尾不动：
+
+```ts
+if (foldHeightCapped(target)) return           // 读在按住之前
+const reach = foldVisibleReach(target, false)   // 同上
+const restore = foldBeginHeightClip(target)
+target.style.height = `${from}px`
+target.style.paddingTop = '0px'                // border-box 压不住 padding
+target.style.paddingBottom = '0px'
+```
+
+三处配套改动：
+
+- `openWhenShaped` 改读 `scrollHeight`（内容高度，不受按住的高度影响），否则「body 是否还在长」的判断会失效。
+- `openWhenShaped` 现在**总是**把量到的高度报给调用方，由调用方决定有没有可展开的——因为门是调用方按住的，量不到也得放开。
+- `rollOpen` 接收已有的 hold、量到的高度和 reach，不再自己读 `getBoundingClientRect`（按住之后读到的都是 `from`）。
+
+padding 那一条是夹具量出来的：只按 `height: 0` 还剩 8px 残余——`foldRollKeys` 早就知道 border-box 压不住 padding（关键帧里把它一起动画掉），但那只在滚合开始后生效，保持阶段也得压，否则滚合接手那一帧会跳 8px。
+
+### 规模与验证
+
+`lib/client.js` 345176 → **345700** bytes（+524）。typecheck 通过；`npm test` **74/74**；`npm run test:dom` 114 → **116/116**；零引用导出 **0**。
+
+夹具 `fold-flash.html` 现在钉的是修复后的行为：等待的每一帧下面那一行位移为 0，以及等待期间量到的仍是内容高度而不是被按住的盒子。`fold-open.html` 里「没有可展开的 body」那条跟着新契约改成「报出高度，由调用方决定」。
+
+### 没验证到的
+
+真机没看过。夹具驱动的是 `openWhenShaped` 加一段手写的 hold，不是 `installChatFoldGlide` 的完整意图链（点击 → 拦截 → 插入 → flush → 等待 → 滚合）——那条链仍然没有自动化覆盖。
+
+按住之后有一处行为变了：`foldHeightCapped` 现在在按住之前读，读到的是宿主的天然布局高度，与改前一致；但 `foldVisibleReach` 也提前到按住之前读，那时刻宿主可能还没把内容排完，reach 可能偏小。
 ## 0.5.32-dev — 2026-12-08 (branch `dev`)
 
 ### 输出跳来跳去：撤销「折叠窗口只看张开」

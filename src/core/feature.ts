@@ -17,16 +17,7 @@ export interface FeatureManifest {
 
 /** What the fold and the follow negotiate through, so the follow can stand down while a door rolls. */
 export interface ChatFoldHandle {
-  /**
-   * Whether the door is opening a body right now.
-   *
-   * The follow stands down for an opening roll only: its own slide draws the column
-   * below its place, and a body growing past that offset would overlap what follows.
-   * A closing roll writes no position of its own, so the follow keeps paying the
-   * host's pin back — otherwise a tool row arriving while a thinking row glides shut
-   * lands in one frame.
-   */
-  isOpening(): boolean
+  isBusy(): boolean
 }
 
 /**

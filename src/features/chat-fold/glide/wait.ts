@@ -53,7 +53,7 @@ export function foldSettleAfter(watch: FoldWatch, roll?: Animation | null) {
 }
 
 /** Keep the busy window open for as long as the roll reports running. */
-export function foldKeepBusy(roll: Animation, opening = false) {
+export function foldKeepBusy(roll: Animation) {
   /** Set by the returned stop: the look in flight does not book another. */
   let stopped = false
   /** Cancels the frame the next look waits on. */
@@ -61,7 +61,7 @@ export function foldKeepBusy(roll: Animation, opening = false) {
   const look = () => {
     cancelLook = null
     if (stopped || roll.playState !== 'running') return
-    keepChatFoldBusy(opening)
+    keepChatFoldBusy()
     cancelLook = requestFrame({ write: look })
   }
   cancelLook = requestFrame({ write: look })

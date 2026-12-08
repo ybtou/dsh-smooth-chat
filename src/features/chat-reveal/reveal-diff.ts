@@ -350,19 +350,18 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // that the backlog is dropped rather than queued, since text sitting
       // faint while the stream runs ahead of it reads as a stuck answer.
       //
-      // The wait is closed by compressing the batch into the room that is left,
-      // not by clamping its tail to the deadline. Clamping gave every character
-      // past the deadline the same birth, so a batch arriving while the previous
-      // fade still ran lit up as one block — the shape a table has, its rows
-      // landing faster than a fade lasts. Compressing keeps the characters a
-      // step apart, and the clock falls back to now on the next batch.
-      const latest = now + CHAT_REVEAL_MS
+      // The spacing is the stagger's own, never compressed to fit the room left
+      // in this fade. Compressing is what made the fade arrive in blocks: a
+      // character is drawn at its step's opacity, so two characters born inside
+      // one step are drawn alike — and a stream that outran the fade left the
+      // room at zero, which put a whole batch inside one step. Spacing below a
+      // step is indistinguishable from no spacing at all.
+      //
+      // The backlog is bounded by the clock instead: it may stand at most one
+      // fade ahead of the wall, so a batch whose tail runs past that starts from
+      // now and lets the order slip rather than making the tail wait for good.
       const start = Math.max(now, state.cursor)
-      const room = Math.max(0, latest - start)
-      const step = Math.min(
-        revealStagger(batchCount, CHAT_REVEAL_MS, stepMs),
-        room / Math.max(1, batchCount - 1),
-      )
+      const step = revealStagger(batchCount, CHAT_REVEAL_MS, stepMs)
       let cursor = start
       for (let slot = batchStart; slot < createdRuns.length; slot += 1) {
         const run = createdRuns[slot]
@@ -370,7 +369,7 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
         run.bornAt = cursor
         cursor += step
       }
-      state.cursor = cursor
+      state.cursor = Math.min(cursor, now + CHAT_REVEAL_MS)
     }
     if (createdRuns.length === 0) return
     // A new character has to carry the faintest step within the same frame.

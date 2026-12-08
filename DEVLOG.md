@@ -1,5 +1,43 @@
 # 开发日志
 
+## 0.5.37-ci — 2026-12-08 (branch `ci`)
+
+### 逐字淡入是一块一块的：错位被压到了零
+
+用户报：淡入仍然有问题，逐字淡入是一块一块的。
+
+`reveal-diff.ts` 给一批字符排出生时刻时，把间距压进了「这次淡入还剩多少余量」：
+
+```ts
+const room = Math.max(0, latest - start)
+const step = Math.min(revealStagger(batchCount, CHAT_REVEAL_MS, stepMs), room / (batchCount - 1))
+```
+
+`revealStagger` 的契约是**相邻字符至少隔一个档位**——一个档位 15ms（240ms / 16 档），字符落在同一个档位就画成同一个亮度，那就是「一块」。而 `room` 这一项会在流跑得比淡入快时把它压到远小于一个档位，饱和时直接是 0：整批字符同一个出生时刻，一起亮起来。
+
+数值：`CHAT_REVEAL_MS = 240`，`CHAT_REVEAL_STEPS = 16`，`stepMs = 15`。一批 10 个字符正常应当隔 15ms（跨 135ms）；被 `room` 压过之后常见是 1–2ms，10 个字符里有 7–8 个落在同一档。
+
+### 改法
+
+去掉 `room` 那一项，间距就用 `revealStagger` 的值。积压改由时钟本身兜底：
+
+```ts
+state.cursor = Math.min(cursor, now + CHAT_REVEAL_MS)
+```
+
+出生时钟最多领先墙钟一次淡入。超出的批次从 `now` 开始，宁可让先后顺序松一点，也不把尾巴推到永远。
+
+`reveal-stagger.test.ts` 里那条「neighbouring characters are never closer than one step」本来就是对的——错在调用方把它的返回值又压了一次。所以这次没有新增测试：不变量在函数上，破坏发生在调用处。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**。
+
+### 没验证到的
+
+没有夹具能证明「现在看起来是逐字的」——那要看真机。`reveal-skip.html` 那条墙钟断言仍然不稳（见上一条），跑红一次不代表这次改动有问题。
+
+大批次（超过 17 个字符）的间距仍然会低于一个档位，因为一批必须在一次淡入内走完——这是物理限制，不是这次的 bug。那种批次看起来仍会是「几段」，但小批次（正常流式）现在是逐字的。
 ## 0.5.36-ci — 2026-12-08 (branch `ci`)
 
 ### 淡入热路径上的两处分配

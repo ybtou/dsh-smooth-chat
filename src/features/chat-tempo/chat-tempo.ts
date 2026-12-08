@@ -11,10 +11,6 @@ const NODE_SLOT = 'conversation.chat.node'
 const STEP_KEY = 'assistant-step'
 /** Cap the redraw at 60 Hz even on a faster display. */
 const PAINT_INTERVAL_MS = 1000 / 60
-/** A frame this slow means the pacing is not paying for itself. */
-const SLOW_FRAME_MS = 34
-/** How many slow frames in a row before the reserve is handed over whole. */
-const DEGRADE_AFTER_SLOW_FRAMES = 3
 
 /** What this feature reads off the props the host hands a Chat node renderer. */
 interface ChatNodeProps {
@@ -32,8 +28,16 @@ interface ChatNodeProps {
  *
  * The row is still the host's: process folding, images, file mentions and the
  * stopped state all keep working, and turning the feature off restores that
- * exact component. Only an append is paced; a settled step, a rewrite, a
- * reduced-motion reader and a busy main thread all get the full text at once.
+ * exact component. Only an append is paced; a settled step, a rewrite and a
+ * reduced-motion reader get the full text at once.
+ *
+ * A stretch of slow frames does not. Handing the reserve over whole is the one
+ * outcome this feature exists to prevent, and a host laying out a table spends
+ * three slow frames doing it — so a table answer used to pause and then land in
+ * one frame, the fault the pacing was added to remove. The per-frame step is
+ * already clamped to MAX_FRAME_MS of what is left (pace.ts), so a slow frame
+ * advances a bounded share and a slow stretch converges in a dozen frames
+ * instead of arriving at once.
  */
 export function install() {
   const slots = hostSlots()
@@ -53,8 +57,6 @@ export function install() {
       const arrived = useRef(0)
       const frame = useRef<number | null>(null)
       const lastAt = useRef<number | null>(null)
-      const slow = useRef(0)
-      const degraded = useRef(false)
 
       useEffect(() => {
         const target = textLength(blocks)
@@ -63,9 +65,8 @@ export function install() {
           if (frame.current !== null) cancelAnimationFrame(frame.current)
           frame.current = null
           lastAt.current = null
-          slow.current = 0
         }
-        /** Hand the whole text over: settled, rewritten, or out of budget. */
+        /** Hand the whole text over: settled, or rewritten under the prefix. */
         const full = () => {
           stop()
           shown.current = Number.POSITIVE_INFINITY
@@ -73,7 +74,7 @@ export function install() {
         }
         // A settled step is finished text, and a reader who asked for less motion
         // is not waiting for a performance.
-        if (!running || reducedMotion() || degraded.current) return full()
+        if (!running || reducedMotion()) return full()
         // The first sight of a row is history, not stream: never replay it.
         if (shown.current === Number.POSITIVE_INFINITY) {
           shown.current = target
@@ -86,12 +87,6 @@ export function install() {
         const tick = (time: number) => {
           frame.current = null
           const previous = lastAt.current
-          if (previous !== null && time - previous > SLOW_FRAME_MS) slow.current += 1
-          else slow.current = 0
-          if (slow.current >= DEGRADE_AFTER_SLOW_FRAMES) {
-            degraded.current = true
-            return full()
-          }
           // A display faster than 60 Hz gets one step a frame, not two.
           if (previous !== null && time - previous < PAINT_INTERVAL_MS - 1) {
             frame.current = requestAnimationFrame(tick)

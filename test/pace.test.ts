@@ -81,3 +81,27 @@ test('a prefix never splits a surrogate pair', () => {
 test('a block with no text is kept, so a call does not vanish from the row', () => {
   assert.deepEqual(revealPrefix([{ kind: 'tool-call', callId: 'c1' }], 0), [{ kind: 'tool-call', callId: 'c1' }])
 })
+
+test('a stretch of slow frames never dumps the reserve in one step', () => {
+  // A host laying out a table spends several frames well over 34ms each, and the
+  // pacing used to hand the whole reserve over after three of them: the answer
+  // paused and then landed in one frame. Every step is clamped to MAX_FRAME_MS of
+  // what is left, so a slow stretch drains geometrically instead — and still
+  // finishes.
+  const SLOW_FRAME = 120
+  const target = 1500
+  const mostOneStepMayShow = Math.ceil(target * 0.32) + 1
+  let shown = 0
+  let previous = 0
+  let worst = 0
+  let frames = 0
+  while (shown < target && frames < 60) {
+    shown = nextRevealLength(shown, target, SLOW_FRAME)
+    worst = Math.max(worst, shown - previous)
+    previous = shown
+    frames += 1
+  }
+  assert.ok(worst <= mostOneStepMayShow, `one slow frame showed ${worst} of ${target}`)
+  assert.equal(shown, target, `the reserve stopped at ${shown} of ${target} after ${frames} frames`)
+  assert.ok(frames > 3, `the reserve finished in ${frames} frames, which is the dump this guards`)
+})

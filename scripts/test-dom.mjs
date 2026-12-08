@@ -33,6 +33,7 @@ const PAGES = [
   { page: 'reveal-gaps.html', entry: 'reveal-gaps-entry.ts', bundle: 'reveal-gaps.js' },
   { page: 'reveal-skip.html', entry: 'reveal-skip-entry.ts', bundle: 'reveal-skip.js' },
   { page: 'reveal-blank.html', entry: 'reveal-blank-entry.ts', bundle: 'reveal-blank.js' },
+  { page: 'reveal-table.html', entry: 'reveal-table-entry.ts', bundle: 'reveal-table.js' },
   { page: 'table-capped.html', entry: 'table-capped-entry.ts', bundle: 'table-capped.js' },
   { page: 'table-pin.html', entry: 'table-pin-entry.ts', bundle: 'table-pin.js' },
   { page: 'slide-reuse.html', entry: 'slide-reuse-entry.ts', bundle: 'slide-reuse.js' },

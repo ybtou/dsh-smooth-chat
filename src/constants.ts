@@ -55,13 +55,17 @@ export const CHAT_REVEAL_RUN_ATTR = 'data-dsh-claude-reveal-run'
 /**
  * How many opacity steps one fade is drawn in.
  *
- * One step per frame at 60 Hz: the fade is 240 ms, so a step is 15 ms. Fewer
- * than that makes the sweep jump — at 8 steps each one is a 12.5% opacity
- * jump held for two frames, which reads as the text stuttering into place
- * rather than fading. More than that draws steps the screen cannot show, and
- * every step is a `::highlight` rebuilt each frame.
+ * A character is painted at the opacity of the step it was born in, so this is
+ * also how many distinct brightnesses the tail of an answer can show: a batch
+ * wider than this many characters shares steps, and its tail reads as bands
+ * rather than as characters. Sixteen bands put four characters in each of a
+ * burst's first batches (chat-tempo hands a burst over at a steady pace a frame);
+ * thirty-two halve that. One step per frame at 60 Hz is the floor — at 8 steps
+ * each one is a 12.5% opacity jump held for two frames, which reads as the text
+ * stuttering into place rather than fading — and every step is a `::highlight`
+ * rebuilt each frame, so there is a ceiling too.
  */
-export const CHAT_REVEAL_STEPS = 16
+export const CHAT_REVEAL_STEPS = 32
 export const CHAT_REVEAL_MIN_OPACITY = 0
 export const CHAT_REVEAL_ALPHA_CURVE = 2
 export const CHAT_REVEAL_HIGHLIGHT_PREFIX = 'dsh-claude-tok-'

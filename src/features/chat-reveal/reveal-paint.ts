@@ -33,6 +33,12 @@ interface RevealPaintHooks {
 export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks) {
   const { addStep, clearHighlights, runColour, showStep } = hooks
 
+  /** The segment each step has already drawn this frame; a following segment that touches it is merged in. */
+  const drawn: ({ node: Text, start: number, end: number } | null)[] = new Array(CHAT_REVEAL_STEPS).fill(null)
+  /** This frame's segments, by step. */
+  const buckets: { node: Text, start: number, end: number }[][] = []
+  for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) buckets.push([])
+
   /** The stretch each step drew last, so a step that did not move is not drawn again. */
   const drawnSpans: ({ node: Text, start: number, end: number }[] | null)[] = new Array(CHAT_REVEAL_STEPS).fill(null)
 
@@ -161,10 +167,11 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
         run.bornAt = startedAt <= previousFrameAt ? startedAt + unspent : Math.max(startedAt, now)
       }
     }
-    /** The segment each step has already drawn this frame; a following segment that touches it is merged in. */
-    const drawn: ({ node: Text, start: number, end: number } | null)[] = new Array(CHAT_REVEAL_STEPS).fill(null)
-    const buckets: { node: Text, start: number, end: number }[][] = []
-    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) buckets.push([])
+    // The scratch tables are emptied, not reallocated: this runs once a frame for
+    // as long as anything is fading, and a table a step wide is an allocation the
+    // collector has to take back while the host is writing.
+    drawn.fill(null)
+    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) buckets[step]!.length = 0
     /** Live segments are compacted in place: splice would move every later element, and a batch of thousands is quadratic. */
     let kept = 0
     for (let index = 0; index < state.liveRuns.length; index += 1) {

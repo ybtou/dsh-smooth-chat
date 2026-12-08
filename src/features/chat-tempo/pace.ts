@@ -9,18 +9,37 @@
  *
  * Handing over a prefix instead decouples the two: the screen advances on its own
  * frames, and a gap in delivery is covered by the reserve already in hand. The
- * step is proportional to what is left, so latency stays near one catch-up
- * interval and never accumulates — a rate cap alone would fall behind for good.
+ * step is an even pace, so a burst arrives as a sweep rather than as a wall; the
+ * pace rises with the reserve once that reserve is larger than the sweep covers,
+ * which is what keeps a long burst from falling behind for good.
  *
  * Ported from dsh-stream-focus (MIT): src/client/pacing.ts, `nextRevealLength`.
  */
 
-/** How long the reserve takes to reach the screen. The reader's latency budget. */
-const CATCH_UP_MS = 100
 /** The longest frame the step counts as: a stalled frame must not dump the reserve. */
 const MAX_FRAME_MS = 32
 /** One nominal frame at 60 Hz. */
 const FRAME_MS = 1000 / 60
+/**
+ * The reserve's decay time: past a hundred characters the step becomes this share
+ * of what is left per millisecond, so the reserve shrinks by about 63% every
+ * 400ms instead of growing without bound. Measured: a wall of 10000 characters
+ * drains in 2.1s, one of 400 in 850ms.
+ */
+const RESERVE_BUDGET_MS = 400
+/**
+ * The pace a reserve is handed over at: one character every 4 ms, about five a
+ * frame.
+ *
+ * A step proportional to what is left (the shape this replaced) hands over half of
+ * a 120-character answer in three frames, and the reveal can only stagger one
+ * character per step, so a batch that size lands as one block. Measured on that
+ * answer: 21, 17, 14, 12, 10 characters in the first five frames, and 17
+ * characters sharing a single step. An even pace gives the reveal batches it can
+ * stagger, and a short answer reads as a sweep: five a frame, half of it on
+ * screen after 183ms.
+ */
+const SWEEP_MS_PER_CHAR = 4
 
 /**
  * How much of the text may be shown after one frame.
@@ -34,7 +53,8 @@ const FRAME_MS = 1000 / 60
 export function nextRevealLength(current: number, target: number, elapsedMs = FRAME_MS): number {
   if (current >= target) return target
   const back = target - current
-  const step = Math.max(1, Math.ceil((back * Math.min(elapsedMs, MAX_FRAME_MS)) / CATCH_UP_MS))
+  const elapsed = Math.min(elapsedMs, MAX_FRAME_MS)
+  const step = Math.max(1, Math.ceil(elapsed / SWEEP_MS_PER_CHAR), Math.ceil((back * elapsed) / RESERVE_BUDGET_MS))
   return Math.min(target, current + step)
 }
 

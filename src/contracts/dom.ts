@@ -13,13 +13,6 @@ export const CHAT_FLOW_SELECTOR = '[data-chat-flow]'
  * turn ends, every row but its answer, whether or not the turn stands folded.
  */
 export const TURN_PROCESS_MEMBER_ATTRIBUTE = 'data-turn-process-member'
-/**
- * On a flow row while the turn's process is folded. The host writes it on every
- * member row from one expression (`processHidden` in the chat bundle's ChatNode
- * seat) and removes it from all of them when the turn's row is opened, so the drop
- * is the moment the rows become visible again.
- */
-export const TURN_PROCESS_HIDDEN_ATTRIBUTE = 'data-turn-process-hidden'
 /** One thinking row; its phase is its data-state attribute. */
 export const THINK_ROW_SELECTOR = '[data-variant="think"]'
 /**

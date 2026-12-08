@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reveal table: a long answer with a table, fed the way the host feeds it</title>
+<div id="root"></div>
+<script src="./reveal-table.js"></script>
+<script>
+const { installChatReveal } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+
+/** Time every frame callback the plugin registers, apart from the browser's own work. */
+const raf = { worst: 0, total: 0, calls: 0 }
+const nativeRaf = window.requestAnimationFrame.bind(window)
+window.requestAnimationFrame = callback => nativeRaf(now => {
+  const started = performance.now()
+  callback(now)
+  const spent = performance.now() - started
+  raf.calls += 1
+  raf.total += spent
+  if (spent > raf.worst) raf.worst = spent
+})
+
+installChatReveal({ get: () => undefined, effect: () => () => {} }, {})
+
+function container() {
+  const node = document.createElement("div")
+  node.setAttribute("data-streaming", "")
+  const block = document.createElement("div")
+  block.setAttribute("data-markdown-variant", "")
+  node.append(block)
+  document.getElementById("root").replaceChildren(node)
+  return { node, block }
+}
+
+/** A table the host re-renders whole whenever a row lands. */
+function table(rows) {
+  const el = document.createElement("table")
+  const body = document.createElement("tbody")
+  for (let r = 0; r < rows; r += 1) {
+    const tr = document.createElement("tr")
+    for (let c = 0; c < 4; c += 1) {
+      const td = document.createElement("td")
+      td.textContent = "单元格" + r + "-" + c + " 的内容文字"
+      tr.append(td)
+    }
+    body.append(tr)
+  }
+  el.append(body)
+  return el
+}
+
+const run = async () => {
+  // A cold headless browser stalls for a few hundred milliseconds on its own
+  // first style and layout, with or without this plugin (measured: 361ms with
+  // no plugin installed at all). The warm-up spends that before anything is
+  // measured, so a stall in the numbers below is the plugin's.
+  const warm = document.createElement("div")
+  document.getElementById("root").append(warm)
+  for (let i = 0; i < 90; i += 1) {
+    warm.textContent = "预热" + i
+    await frame()
+  }
+  warm.remove()
+
+  const { block } = container()
+  await frame()
+
+  const para = document.createElement("p")
+  block.append(para)
+  const prose = "这是一段测试文字，用来把回答撑到一千五百字左右。".repeat(30)
+  for (let at = 0; at < prose.length; at += 20) {
+    para.append(prose.slice(at, at + 20))
+    await frame()
+  }
+
+  const holder = document.createElement("div")
+  block.append(holder)
+  for (let rows = 1; rows <= 20; rows += 1) {
+    holder.replaceChildren(table(rows))
+    await frame()
+  }
+
+  const reveal = window.__dshSmoothChatReveal
+  cases.push({
+    name: "a table answer never holds the main thread in the scan",
+    ok: reveal.stats.maxScanMs < 8,
+    detail: `longest scan ${reveal.stats.maxScanMs.toFixed(1)}ms over ${reveal.stats.chars} chars, biggest batch ${reveal.stats.maxBatch}` + (reveal.stats.maxScanMs < 8 ? "" : " — past half a frame"),
+  })
+  cases.push({
+    name: "the plugin's own frame callbacks stay under a frame",
+    ok: raf.worst < 8,
+    detail: `${raf.calls} callbacks, ${raf.total.toFixed(0)}ms in all, worst ${raf.worst.toFixed(1)}ms`,
+  })
+  cases.push({
+    name: "no batch was dropped, so every character still fades",
+    ok: reveal.overloaded === 0 && Object.values(reveal.skips).every(count => count === 0),
+    detail: `overloaded ${reveal.overloaded}, skips ${JSON.stringify(reveal.skips)}`,
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => {
+  window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] }
+  document.title = "FAIL"
+})
+</script>

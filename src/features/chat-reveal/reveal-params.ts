@@ -116,7 +116,7 @@ export function createRevealState(): RevealState {
     yieldUntil: 0,
     cancelPaintFrame: null,
     skips: { yielded: 0, firstSight: 0, burst: 0, rewrite: 0, noRanges: 0, noAlign: 0, tooMany: 0 },
-    stats: { chars: 0, maxBatch: 0, scanMs: 0, maxScanMs: 0, over4ms: 0, maxGapMs: 0, gapsOver50: 0 },
+    stats: { chars: 0, maxBatch: 0, maxBornAheadMs: 0, scanMs: 0, maxScanMs: 0, over4ms: 0, maxGapMs: 0, gapsOver50: 0 },
     baselinePending: false,
   }
 }
@@ -163,6 +163,15 @@ export interface RevealState {
     chars: number
     /** The most characters one batch queued: a batch that rewrote a paragraph at once. */
     maxBatch: number
+    /**
+     * The longest a character was queued before it could be seen, in ms.
+     *
+     * A segment born in the future is in the DOM and drawn at nought opacity, so
+     * this is dead time the reader sees as a pause. Kept at one frame
+     * (reveal-diff.ts): past that the text waits where nobody can read it and
+     * then lands in a block.
+     */
+    maxBornAheadMs: number
     /** Total time inside the scan, in ms. */
     scanMs: number
     /** The longest single scan, in ms: past a frame's budget it is a visible pause. */

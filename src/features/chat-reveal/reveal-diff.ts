@@ -7,6 +7,7 @@ import {
   CHAT_REVEAL_BURST_LIMIT,
   CHAT_REVEAL_FIRST_SIGHT_LIMIT,
   CHAT_REVEAL_MS,
+  CHAT_REVEAL_NOMINAL_FRAME_MS,
   CHAT_REVEAL_REWRITE_DIFF_BUDGET,
   CHAT_REVEAL_SKIP_SELECTOR,
   CHAT_REVEAL_SNAPSHOT_GRACE_MS,
@@ -357,22 +358,36 @@ export function createRevealScanner(state: RevealState, hooks: RevealScanHooks) 
       // room at zero, which put a whole batch inside one step. Spacing below a
       // step is indistinguishable from no spacing at all.
       //
-      // A character may wait at most one fade before its own fade starts: past
-      // that the backlog is dropped rather than queued, since text sitting faint
-      // while the stream runs ahead of it reads as a stuck answer. The cap closes
-      // the queue per character, as dsh-claude-style does, so a batch that
-      // outran the fade loses only the spacing of its tail and keeps the spacing
-      // of everything ahead of it; capping the clock instead would restart the
-      // whole batch at once, which is the block this spacing exists to prevent.
-      const latest = now + CHAT_REVEAL_MS
+      // The queue may run at most ONE FRAME ahead of now, not one fade.
+      //
+      // A segment born in the future is already in the DOM and drawn at its
+      // step's opacity, and step 0 is nought: the character is there but the
+      // reader cannot see it until its birth arrives. Allowing a fade's worth of
+      // queue therefore holds the newest text invisible for up to that fade —
+      // measured at 218ms for a batch of thirty characters — and it then lands
+      // all at once. That is the pause a reader reports as 'a block, a pause,
+      // then the next block': nothing is wrong with the delivery, the text is
+      // simply drawing at zero.
+      //
+      // A frame's worth of queue is invisible for under a frame, which is not
+      // observable, and the gradient does not need more: successive batches
+      // overlap, so fourteen of them are on screen at once at ages a frame
+      // apart, and that spread is the ramp. Spacing inside one batch only
+      // decides how a single arrival is banded.
+      const latest = now + CHAT_REVEAL_NOMINAL_FRAME_MS
       const step = revealStagger(batchCount, CHAT_REVEAL_MS, stepMs)
       let start = Math.max(now, state.cursor)
+      /** The longest a character in this batch waits before its step stops being nought. */
+      let widest = 0
       for (let slot = batchStart; slot < createdRuns.length; slot += 1) {
         const run = createdRuns[slot]
         if (run === undefined) continue
         run.bornAt = Math.min(start, latest)
+        const wait = run.bornAt - now
+        if (wait > widest) widest = wait
         start += step
       }
+      if (widest > state.stats.maxBornAheadMs) state.stats.maxBornAheadMs = widest
       state.cursor = Math.min(start, latest)
     }
     if (createdRuns.length === 0) return

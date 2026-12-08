@@ -1,5 +1,28 @@
 # 开发日志
 
+## 0.5.36-ci — 2026-12-08 (branch `ci`)
+
+### 淡入热路径上的两处分配
+
+先读了各条每帧路径（chat-reveal / chat-tempo / chat-rise / chat-follow / chat-fold），大头在前几轮已经修掉了，剩下能证明的只有两处。
+
+**一、`reveal-paint.ts` 每帧重建 17 个数组。** `paintInner` 每次都 `new Array(CHAT_REVEAL_STEPS).fill(null)` 加 16 个空 bucket——淡入期间每帧一次，60Hz 下每秒一千个数组，回收它们的时候宿主正在写。把这两张表提到 `createRevealPainter` 里，每帧只清空（`fill(null)` 与 `length = 0`），不再分配。表里的片段对象本来就被 `drawnSpans` 拷走，桶本身不被谁留住，清空是安全的。
+
+**二、`reveal-colour.ts` 每个元素算两次 shape。** `queue()` 为了判断「这个形状下是否已发布」算一次 `shapeOf`，`flush()` 又算一次——而 queue 与 flush 之间没有任何 DOM 变更，两次必然是同一个答案。改成在 queue 时把 shape 一起存进 `pending`，`flush()` 里不再建那个每批一次的 `Map`。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**。
+
+### 顺带发现：`test/dom/reveal-skip.html` 不稳
+
+改完第一次跑 `test:dom` 时，「the paragraph does fade, so the check is not vacuous」红了（`0 range(s) registered across every step`）。把两处改动分别隔离、以及连跑 4 次，都是 114/114——合计 7 次里 1 次红，红在改完后的第一次（冷启动）。
+
+那条断言依赖墙钟：`settle()` 是 `frame + sleep(60ms) + frame`，要求 60ms 后淡入还没走完。冷启动时构建与首帧都慢，淡入走完了就取不到 range。**不是这次改动引入的**（改动不碰任何时序），但它意味着「114/114」不是每次都可信。要修得把断言改成按淡入进度而不是墙钟，本次没有动。
+
+### 没验证到的
+
+两处都是「少分配、少算一次」，真机上顺了多少没有量——本仓只有 `reveal-paint` 一处接了 profiler，其他特性连读数都没有。要定案得写逐帧采样，或者在真机开 `#smooth-chat-profile` 看 paint 读数。
 ## 0.5.35-dev — 2026-12-08 (branch `dev`)
 
 ### 展开时的闪烁：等的这几帧里，身体是全高可见的

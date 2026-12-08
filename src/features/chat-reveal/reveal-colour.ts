@@ -48,8 +48,8 @@ export function createRunColourPublisher(): RunColourPublisher {
   const colours = new Map<string, string>()
   /** The shape each element was last read under. */
   const shipped = new WeakMap<Element, string>()
-  /** This batch's elements, in the order they were asked for. */
-  const pending: HTMLElement[] = []
+  /** This batch's elements, in the order they were asked for, with the shape each was read under. */
+  const pending: { element: HTMLElement, shape: string }[] = []
   /** Whether an element is already in `pending`. */
   const queued = new Set<HTMLElement>()
 
@@ -58,19 +58,17 @@ export function createRunColourPublisher(): RunColourPublisher {
       // A detached element paints nothing and has no computed colour to keep.
       if (element === null || !element.isConnected || queued.has(element)) return
       // Already published under this shape: nothing to read, nothing to write.
-      if (shipped.get(element) === shapeOf(element)) return
+      const shape = shapeOf(element)
+      if (shipped.get(element) === shape) return
       queued.add(element)
-      pending.push(element)
+      pending.push({ element, shape })
     },
     flush() {
       if (pending.length === 0) return
       // The read phase: every colour is read before any mark or variable is
       // written, so the page's stale styles are resolved once for the batch.
-      const shapes = new Map<HTMLElement, string>()
-      for (const element of pending) {
+      for (const { element, shape } of pending) {
         if (!element.isConnected) continue
-        const shape = shapeOf(element)
-        shapes.set(element, shape)
         if (colours.has(shape)) continue
         colours.set(shape, window.getComputedStyle(element).color)
       }
@@ -78,7 +76,8 @@ export function createRunColourPublisher(): RunColourPublisher {
       // the element that carries text is the only thing a highlight can be
       // drawn on, and marking it is what keeps each batch from re-matching the
       // streaming block whole.
-      for (const [element, shape] of shapes) {
+      for (const { element, shape } of pending) {
+        if (!element.isConnected) continue
         shipped.set(element, shape)
         if (!element.hasAttribute(CHAT_REVEAL_RUN_ATTR)) element.setAttribute(CHAT_REVEAL_RUN_ATTR, '')
         const color = colours.get(shape)

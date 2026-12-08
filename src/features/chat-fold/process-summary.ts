@@ -7,6 +7,7 @@ import { QUIET_ATTR } from '../../constants'
 import { motionReduced } from '../../core/motion'
 import { buildElement, rendered } from '../../engine/dom'
 import { motionMs } from '../../shared/motion'
+import { buildSweepBand, SWEEP_BAND_CLASS } from '../../shared/sweep-band'
 import { inPagePixels } from '../../shared/page-zoom'
 
 /*
@@ -65,6 +66,8 @@ const ROLL_MS = motionMs('--dsh-claude-duration-roll')
 const SUMMARY_CLASS = 'dsh-claude-process-summary'
 /** The hidden span holding the sentence, whose natural width tells whether the header has room for it. */
 const FIT_CLASS = 'dsh-claude-process-summary-fit'
+/** The tinted copy inside the band, carrying cloned parts rather than `data-text`. */
+const GLYPHS_CLASS = 'dsh-claude-process-summary-glyphs'
 
 /** One figure of the summary: the words around its count. */
 interface SummaryPart {
@@ -162,6 +165,8 @@ export function createProcessSummary() {
   let stopped = false
   let cancelFrame: (() => void) | null = null
   /** Natural widths by sentence and font face, so a header that has not changed is never measured twice. */
+  /** The sentence each summary's band was built for, so a band is rebuilt only when it changes. */
+  const bandSentences = new WeakMap<HTMLElement, string>()
   const fitWidths = new Map<string, number>()
   const FIT_WIDTH_LIMIT = 512
   const fitEpoch = new WeakMap<HTMLElement, string>()
@@ -193,6 +198,50 @@ export function createProcessSummary() {
   }
 
   /** The summary span of one header, its hidden measurement standing inside it. */
+  /**
+   * Keep the running group's band in step with its summary.
+   *
+   * The band holds a copy of the parts, not the words: the digits are cloned at
+   * their settled state, so the copy does not roll along with the count — a rolling
+   * digit would put two different numbers inside the same band. A sentence that has
+   * not changed keeps the band it has; the host rewrites the header often, and every
+   * rewrite would otherwise rebuild the copy under the reader's eyes.
+   *
+   * @param summary - the header's summary element.
+   * @param running - whether the group is still working; a finished one wears none.
+   * @param sentence - the summary's own words this pass, for the comparison.
+   */
+  const syncBand = (summary: HTMLElement, running: boolean, sentence: string) => {
+    const standing = summary.querySelector<HTMLElement>(`:scope > .${SWEEP_BAND_CLASS}`)
+    if (!running) {
+      standing?.remove()
+      bandSentences.delete(summary)
+      return
+    }
+    if (standing !== null && bandSentences.get(summary) === sentence) return
+    const copies: Node[] = []
+    for (const child of summary.children) {
+      const part = child as HTMLElement
+      if (part.dataset.figure === undefined) continue
+      const copy = part.cloneNode(true) as HTMLElement
+      for (const digit of copy.querySelectorAll(`[${ROLL_ATTR}]`)) {
+        if (digit.getAttribute(ROLL_ATTR) === 'exit') digit.remove()
+        else digit.setAttribute(ROLL_ATTR, 'settled')
+      }
+      copies.push(copy)
+    }
+    const existing = standing?.firstElementChild ?? null
+    if (existing === null) {
+      const built = buildSweepBand(null)
+      built.glyphs.classList.add(GLYPHS_CLASS)
+      built.glyphs.replaceChildren(...copies)
+      summary.appendChild(built.band)
+    } else {
+      existing.replaceChildren(...copies)
+    }
+    bandSentences.set(summary, sentence)
+  }
+
   const summaryOf = (header: HTMLElement) => {
     const existing = header.querySelector(`:scope > .${SUMMARY_CLASS}`) as HTMLElement | null
     if (existing !== null) return existing
@@ -268,6 +317,7 @@ export function createProcessSummary() {
     const kept = new Set(parts.map(part => part.figure))
     for (const stale of [...summary.children]) {
       if (stale === fitOf(summary)) continue
+      if (stale.classList.contains(SWEEP_BAND_CLASS)) continue
       if (!kept.has((stale as HTMLElement).dataset.figure as ProcessFigure)) stale.remove()
     }
     let previous: Element | null = null
@@ -279,7 +329,9 @@ export function createProcessSummary() {
         element.append(buildElement('span', 'dsh-claude-process-summary-words'), buildElement('span', 'dsh-claude-process-summary-roll'), buildElement('span', 'dsh-claude-process-summary-words'))
         element.children[1].appendChild(buildElement('span', 'dsh-claude-process-summary-sizer'))
       }
-      const place: Element | null = previous === null ? fitOf(summary).nextElementSibling : previous.nextElementSibling
+      const place: Element | null = previous === null
+        ? fitOf(summary).nextElementSibling
+        : previous.nextElementSibling
       if (place !== element) summary.insertBefore(element, place)
       const [before, roll, after] = element.children as HTMLCollectionOf<HTMLElement>
       const lead = previous === null ? part.before : separator + part.before
@@ -288,6 +340,7 @@ export function createProcessSummary() {
       setCount(roll, part.count)
       previous = element
     }
+    syncBand(summary, running, summaryText(parts, form))
   }
 
   /** Take one header's summary down and give the host's words back. */

@@ -1,5 +1,28 @@
 # 开发日志
 
+## 0.5.31-dev — 2026-12-08 (branch `dev`)
+
+### 加回扫光（sweep band）
+
+从 `9dae44a` 取回那次提交的三个源文件（`git checkout 9dae44a -- …`），不 cherry-pick 整条：那次提交的 `DEVLOG.md` 与 `package.json` 是相对另一个基线的，本状态的日志已经不同。
+
+```
+src/shared/sweep-band.ts              新增：buildSweepBand() 造 band + glyphs，aria-hidden + inert
+src/features/chat-fold/fold.css        band 窗口 / 遮罩 / 两条 keyframes
+src/features/chat-fold/process-summary.ts  syncBand()，render 末尾调用
+```
+
+差异是一个删除：`9dae44a` 当时给扫光加了三条 `data-dsh-claude-motion` 的门（那是 `3b47b23` 引入的属性），而本状态没有那个属性——读者的决定是动画始终展示。留着就是三条永远为真 / 永远不命中的死规则，所以一并去掉，扫光的动画改成无条件。
+
+`git diff bcdb277` 确认取回的就是扫光本身：三个文件 140 增 1 删，没有夹带别的。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**（连跑三次；第一次红的是已知的 `reveal-skip` 墙钟抖动，不是这次改动）；零引用导出 **0**；`lib/client.js` 341564 → **345566** bytes（+4002）。
+
+### 没验证到的
+
+真机没看过。band 的颜色依赖宿主 token `--dsw-alias-label-shimmer`，不存在时退到 `--dsw-alias-label-primary`——那样与标题同色，扫光基本看不出来（不坏，只是没有效果）。时长走 `--dsh-claude-period-host-sweep` 的 fallback `2.4s`，上游真实值仍未取到。
 ## 0.5.30-dev — 2026-12-08 (branch `dev`)
 
 ### 跟进上游：嵌套过程行不再单独跳过（#571）

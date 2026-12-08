@@ -1,5 +1,41 @@
 # 开发日志
 
+## 0.5.31-dev — 2026-12-08 (branch `dev`)
+
+### 折叠入场选择器换成上游的相邻兄弟形状（#570）
+
+对比上游 `fold-motion.css` 与本仓同名文件，入场规则的选择器形状差得很远。
+
+本仓（旧）：
+
+```css
+:is([data-disclosure-row], [data-disclosure-header])
+  ~ :where(:is([data-disclosure-row], [data-disclosure-header]) ~ *)
+  :not([data-turn-process-member] *, [data-turn-trigger] *)
+  :is([data-disclosure-row] ~ *, [data-disclosure-header] ~ * *)
+```
+
+上游：
+
+```css
+:is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row])
+  :not([data-turn-process-member] *, [data-turn-trigger] *)
+  + :is(div, section, pre, ul)
+```
+
+差别不在写法，在匹配成本。展开体就是标题的**紧邻**下一个兄弟，上游直接写成 `+`，主语是 `div/section/pre/ul` 这类标签——浏览器在标签上就能否掉绝大多数元素。旧写法用 `~`，末尾还有一个 `:is(... ~ *)` 主语，等于让**每一个**元素先走一遍「自己的祖先有没有前面的兄弟匹配」的搜索；转写录里那就是它上方的每一行。本仓那段注释自己也承认了这一点（「before the last list has it search the siblings of each of its ancestors」）——当时是用一段说明绕开了成本，而不是把选择器改对。
+
+样式重算是每帧都发生的，折叠滚动时更是一帧一次。这条规则的成本按整列的行数算，正是「展开折叠略有卡顿」的合理来源之一。
+
+改成上游的形状，两个宿主包裹仍都覆盖（标题本身，或父级不是标题的裸行），进程组子树仍在同一个复合选择器上排除。本文件里已经没有任何 `~` 主语。
+
+### 规模与验证
+
+`lib/client.js` 341564 → **341649** bytes（+85）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用引用 0。
+
+### 没验证到的
+
+DOM 夹具不加载插件样式表（都是自带 `<style>`），所以这条改动没有夹具覆盖，只有 114 条既有用例没被打破。旧选择器还多覆盖了一种形状：展开体是标题之后**更深一层**的后代（`[data-disclosure-header] ~ * *`）。若宿主某个展开体不是紧邻兄弟，它现在不再淡入——真机上如果某个盒子突然「硬出现」，先看这里。
 ## 0.5.30-dev — 2026-12-08 (branch `dev`)
 
 ### 跟进上游：嵌套过程行不再单独跳过（#571）

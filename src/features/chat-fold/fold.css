@@ -129,15 +129,11 @@ body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs[data-text]::after {
   66.6667%, 100% { transform: translateX(-100%); }
 }
 
-/* The reader's system setting stops it: the band's whole point is motion. */
-body[data-dsh-smooth-chat]:not([data-dsh-claude-motion="reduced"]) .dsh-claude-sweep-band {
+body[data-dsh-smooth-chat] .dsh-claude-sweep-band {
   animation: dsh-claude-sweep-window var(--dsh-claude-period-host-sweep, 2.4s) var(--dsh-claude-ease-host-sweep, linear) var(--dsh-claude-duration-host-sweep-delay, 0s) infinite var(--dsh-claude-loop-play-state, running);
 }
 
-body[data-dsh-smooth-chat]:not([data-dsh-claude-motion="reduced"]) .dsh-claude-sweep-glyphs {
+body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs {
   animation: dsh-claude-sweep-glyphs var(--dsh-claude-period-host-sweep, 2.4s) var(--dsh-claude-ease-host-sweep, linear) var(--dsh-claude-duration-host-sweep-delay, 0s) infinite var(--dsh-claude-loop-play-state, running);
 }
 
-body[data-dsh-smooth-chat][data-dsh-claude-motion="reduced"] .dsh-claude-sweep-band {
-  display: none;
-}

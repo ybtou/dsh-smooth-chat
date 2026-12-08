@@ -10,14 +10,14 @@
    bare row whose parent is not a header. Turn-process subtrees stay excluded on the same
    compound. */
 @starting-style {
-  body[data-dsh-smooth-chat][data-dsh-claude-chat-fold]:not([data-dsh-claude-motion="reduced"]) [data-chat-flow] :is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row]):not([data-turn-process-member] *, [data-turn-trigger] *) + :is(div, section, pre, ul) {
+  body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row]):not([data-turn-process-member] *, [data-turn-trigger] *) + :is(div, section, pre, ul) {
     opacity: 0;
     translate: 0 -2px;
   }
 }
 
 /* The inserted body fades and rises into place on the stream fade's own token. */
-body[data-dsh-smooth-chat][data-dsh-claude-chat-fold]:not([data-dsh-claude-motion="reduced"]) [data-chat-flow] :is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row]):not([data-turn-process-member] *, [data-turn-trigger] *) + :is(div, section, pre, ul) {
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row]):not([data-turn-process-member] *, [data-turn-trigger] *) + :is(div, section, pre, ul) {
   transition: opacity var(--dsh-claude-duration-reveal) var(--dsh-claude-ease-out), translate var(--dsh-claude-duration-reveal) var(--dsh-claude-ease-out);
 }
 
@@ -71,18 +71,4 @@ body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-step-process] button
 
 body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-step-process] > [data-step-process-body]:not([hidden]) {
   margin-top: 8px;
-}
-
-/* A reader whose system asks for reduced motion keeps the window's shape but loses
-   its motion: no mask fade, no translated text. The attribute is written by
-   installMotionAttribute (core/motion.ts), which resolves the same query the engines
-   ask, so this gate and a `motionReduced()` gate never disagree. */
-body[data-dsh-smooth-chat][data-dsh-claude-motion="reduced"] [data-dsh-claude-reason-window] {
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-
-body[data-dsh-smooth-chat][data-dsh-claude-motion="reduced"] [data-dsh-claude-reason-window] [data-dsh-claude-reason-text] {
-  transform: none !important;
-  transition: none;
 }

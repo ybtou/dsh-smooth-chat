@@ -47,10 +47,6 @@ export const CHAT_SEND_LINK_ATTR = 'data-dsh-claude-send-link'
 export const CHAT_FOLLOW_ATTR = 'data-dsh-claude-chat-follow'
 /** On the scroller for GLIDE_SETTLE_MS after the answer stops streaming: the window a finished answer's collapse lands in. */
 export const CHAT_SETTLING_ATTR = 'data-dsh-claude-settling'
-/** The reader's resolved motion answer, on the body: 'reduced' stands the stylesheet's transitions down (fold-motion.css). */
-export const CHAT_MOTION_ATTR = 'data-dsh-claude-motion'
-/** The value CHAT_MOTION_ATTR carries when the system asks for reduced motion. */
-export const MOTION_REDUCED = 'reduced'
 export const FOLLOW_HOLD_ATTR = 'data-dsh-claude-follow-hold'
 
 /** The reveal's marks and the numbers its highlight steps are cut from. */

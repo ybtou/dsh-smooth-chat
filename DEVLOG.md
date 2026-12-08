@@ -1,5 +1,16 @@
 # 开发日志
 
+## 0.5.34-dev — 2026-12-08 (branch `dev`)
+
+### 撤回 0.5.32：动画始终展示
+
+0.5.32 把 `motionReduced()` 从常量 `false` 改成读系统设置，并给样式表加了 `data-dsh-claude-motion` 的门。读者的决定是：**始终展示动态效果**，不跟随系统。
+
+`git revert` 掉那次提交，`motionReduced()` 与 `systemPrefersReducedMotion()` 回到常量 `false`，`installMotionAttribute()` 与那个属性一并消失。
+
+顺带清掉 0.5.33 扫光里跟着加的门：`fold.css` 里两条 `:not([data-dsh-claude-motion="reduced"])` 与一条 `display: none` 已经无主——那个属性再也不会被写，留着就是三条永远为真/永远不命中的死规则。扫光的动画改成无条件。
+
+验证：typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**。
 ## 0.5.33-dev — 2026-12-08 (branch `dev`)
 
 ### 扫光（sweep band）：退役移植时留下的那条 shortcut

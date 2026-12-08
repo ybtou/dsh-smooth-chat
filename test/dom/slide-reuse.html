@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>slide reuse: a column that resizes every frame keeps one animation</title>
+<div id="root"><div id="flow"></div></div>
+<script src="./slide-reuse.js"></script>
+<script>
+const { createSlideAnimation } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+
+/** Count the Animation objects the browser is asked to build. */
+let built = 0
+const nativeAnimate = Element.prototype.animate
+Element.prototype.animate = function (...args) { built += 1; return nativeAnimate.apply(this, args) }
+
+const flow = document.getElementById("flow")
+flow.style.height = "200px"
+flow.style.background = "#eee"
+
+const slide = createSlideAnimation()
+
+const run = async () => {
+  // A height roll resizes the column every frame, and every resize used to cancel
+  // the slide and build a fresh Animation for it: thirty frames, thirty objects.
+  for (let i = 0; i < 30; i += 1) {
+    slide.start(flow, [], 40, 2000)
+    await frame()
+  }
+  cases.push({
+    name: "a slide re-timed every frame builds one animation, not one a frame",
+    ok: built === 1,
+    detail: built + " Animation object(s) for 30 frames",
+  })
+  cases.push({
+    name: "the slide is still running after the last re-time",
+    ok: slide.running(),
+    detail: "running " + slide.running(),
+  })
+
+  // A different counter set needs a new animation: that is the fallback path.
+  const before = built
+  const extra = document.createElement("div")
+  document.body.append(extra)
+  slide.start(flow, [extra], 40, 2000)
+  cases.push({
+    name: "a counter that joined builds its own animation",
+    ok: built === before + 2,
+    detail: (built - before) + " object(s) for the column and its new counter",
+  })
+
+  slide.stop()
+  Element.prototype.animate = nativeAnimate
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => { window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] } })
+</script>

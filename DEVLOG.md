@@ -1,5 +1,167 @@
 # 开发日志
 
+## 0.5.31-dev — 2026-12-08 (branch `dev`)
+
+### 加回扫光（sweep band）
+
+从 `9dae44a` 取回那次提交的三个源文件（`git checkout 9dae44a -- …`），不 cherry-pick 整条：那次提交的 `DEVLOG.md` 与 `package.json` 是相对另一个基线的，本状态的日志已经不同。
+
+```
+src/shared/sweep-band.ts              新增：buildSweepBand() 造 band + glyphs，aria-hidden + inert
+src/features/chat-fold/fold.css        band 窗口 / 遮罩 / 两条 keyframes
+src/features/chat-fold/process-summary.ts  syncBand()，render 末尾调用
+```
+
+差异是一个删除：`9dae44a` 当时给扫光加了三条 `data-dsh-claude-motion` 的门（那是 `3b47b23` 引入的属性），而本状态没有那个属性——读者的决定是动画始终展示。留着就是三条永远为真 / 永远不命中的死规则，所以一并去掉，扫光的动画改成无条件。
+
+`git diff bcdb277` 确认取回的就是扫光本身：三个文件 140 增 1 删，没有夹带别的。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**（连跑三次；第一次红的是已知的 `reveal-skip` 墙钟抖动，不是这次改动）；零引用导出 **0**；`lib/client.js` 341564 → **345566** bytes（+4002）。
+
+### 没验证到的
+
+真机没看过。band 的颜色依赖宿主 token `--dsw-alias-label-shimmer`，不存在时退到 `--dsw-alias-label-primary`——那样与标题同色，扫光基本看不出来（不坏，只是没有效果）。时长走 `--dsh-claude-period-host-sweep` 的 fallback `2.4s`，上游真实值仍未取到。
+## 0.5.30-dev — 2026-12-08 (branch `dev`)
+
+### 跟进上游：嵌套过程行不再单独跳过（#571）
+
+查上游自 `573b1f7` / `d4f55e6` 之后的三条提交，只有一条适用于本仓。
+
+| 上游 | 内容 | 本仓 |
+| --- | --- | --- |
+| `c9e7502` | 单表 CSSOM 规则原地更新，去掉 535 KB 常驻样式串 | **已有**：`sheet-rewrite.ts` 一直是 CSSOM 原地改写（sodium 那次移植） |
+| `c0f7d76` | 表格滚动阴影改纯 CSS；**修正 row-skip 对嵌套过程行的跳过** | 前半不适用（本仓没有那个特性）；后半**移植** |
+| `7ae208b` | 样式表重写标记复位 | 不适用：那是上游自己的样式引擎，本仓的实现不同 |
+
+### 移植了什么
+
+`row-skip.ts` 新增 `isNested(row)`：一行如果嵌在另一行里面（进程组的成员），它的跳过交给外层行，自己不单独跳过。上游的理由写在注释里：单独跳过会改变它 reveal 时的高度，因为内层盒子不再与外层合并外边距。
+
+四处落点：`applyCached` 直接返回 false；`collect`、`onArrivals`、`onCachedArrivals` 三条路径上遇到嵌套行就 `unmark` 并跳过。
+
+本仓原来没有这条判据，所以进程组里的成员行一直被独立打上跳过标记——外层行已经跳过一次，内层再跳一次，折叠展开时的高度与真实值对不上。这与「展开折叠略有卡顿」可能是同一件事的两面：每次折叠都要为这些行重新量一次高度。
+
+### 规模与验证
+
+`lib/client.js` 341202 → **341564** bytes；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 0。
+
+### 没验证到的
+
+没有夹具直接证明「嵌套行不跳过之后折叠更顺」——这一条来自上游的修复与其注释，加上本仓确实缺这条判据。真机上要看折叠时的高度是否与展开后一致。
+## 0.5.29-dev — 2026-12-08 (branch `dev`)
+
+### 淡入与展开折叠的每帧开销
+
+用户报：文字淡入略有卡顿，展开折叠也一样。两处各有一个确定的每帧浪费，都不涉及视觉参数。
+
+### 一、滑行每帧重建一个 Animation
+
+`slide/animation.ts` 的 `start()` 是先 `stop()` 再 `flow.animate(...)`。而**折叠的高度滚合每帧都在改列的尺寸**，于是 `onResize` 每帧触发一次、每帧取消并新建一个 WAAPI 动画（外加每个抵消位一条）。合成器每帧重新设置一条动画，读起来就是门在抖。
+
+改成：列与抵消位集合都没变时，用 `setKeyframes` + `updateTiming` + `currentTime = 0` 就地重定时，不再新建对象；集合变了才走原来的重建路径（抵消对象换了就必须给新元素建动画）。
+
+夹具 `test/dom/slide-reuse.html` 直接数 `Element.prototype.animate` 的调用：30 帧连续重定时，改动前 30 次，现在 **1 次**；抵消位加入时仍然新建（2 个对象：列 + 新抵消位）。
+
+### 二、淡入每帧重建全部 StaticRange
+
+`reveal-paint.ts` 每帧为**每个片段**建一个 `StaticRange`，八个档位各建一遍。长回答上片段数以百计，即每帧数百次分配，全部落在宿主自己的提交任务后面。
+
+改成：每个档位记住上一帧画的那段文字（节点 + 起止偏移）。本帧这段没动就整档跳过——高亮里已经就是它，不必重设。比较是一次遍历、零分配。表被清空时（`clearHighlights`）同步清掉这份记忆，否则下一帧会以为已经画过。
+
+### 规模与验证
+
+`lib/client.js` 338964 → **341202** bytes（+2238）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111 → 114/114**（新增 slide-reuse 3 条）；零引用导出 0。
+
+### 没验证到的
+
+两处都是「每帧少做一次分配」的改动，真机上到底顺了多少没有量：要读 `#smooth-chat-profile` 面板的 paint 读数，或按兄弟仓库的办法逐帧采样。`slide-reuse` 只证明了对象数从 30 降到 1，没有证明帧间隔。
+## 0.5.28-dev — 2026-12-08 (branch `dev`)
+
+### 工具出现时平滑滚动偶发失效：折叠窗口被当成了「位置不归我管」
+
+用户报：工具出现时，平滑滚动偶发直接跳动。
+
+### 查到的判据错误
+
+`chat-fold/glide/busy.ts` 的 `markChatFoldBusy()` 只有一个调用者：`fold-glide.ts` 的 `foldRoll()`——**按下/自动滚动一个 disclosure 的高度**。而它会滚动位置的只有 `process-fold.ts`，那条路径根本不标 busy。
+
+也就是说 `foldBusy()` 的含义一直是「有门在动」，但跟随把它读成了「位置不归我管」，于是 `holdCheck()` 直接 `slide.stop()`、`slideWanted()` 直接拒绝。可那扇门**不写滚动位置**——宿主钉底写的位置，只有滑行在偿还。
+
+触发时机正好对得上：模型结束思考、开始调工具时，思考行 running→done 被自动滚合 → `foldRoll` 标 busy → 同一窗口里工具行挂上 → 滑行被拒 → 那一笔写入一帧落地。这就是「工具出现时偶发跳动」，偶发是因为要思考行恰好在那一刻滚合。
+
+### 改了什么
+
+把方向带进这个窗口：
+
+```
+glide/busy.ts        markChatFoldBusy(duration, opening) / keepChatFoldBusy(opening) / isChatFoldOpening()
+fold-glide.ts        foldRoll 用 to > from 判定方向；两处 foldKeepBusy 带上 growing / shrinking
+glide/wait.ts        foldKeepBusy(roll, opening) 透传
+core/feature.ts      ChatFoldHandle 去掉 isBusy，只留 isOpening
+chat-fold.ts         发布 isOpening
+chat-follow.ts       传 foldOpening
+follow-guard.ts      选项换成 foldOpening
+stream-slide.ts      三处「停下」判据从 foldBusy() 改成 foldOpening()
+```
+
+语义：**只有门在张开时才让位**——那时滑行把列画在下方，张开中的 body 会长过那个偏移，压住后面的内容（`c6e107e` 修的就是这个）。门在合上时不写位置，跟随继续偿还宿主那一笔，工具行落地才有滑行。
+
+`isBusy` 随之变死（全仓只剩它自己在用），按 §4 一并删除。
+
+### 规模与验证
+
+`lib/client.js` 338574 → **338964** bytes（+390）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111/111**；零引用导出 0。
+
+### 没验证到的
+
+真机没看过。判据是读代码读出来的：`markChatFoldBusy` 的唯一调用者是 glide、而 glide 不写滚动位置，这两件事在源码里是确定的；「思考行滚合与工具行到达撞在同一窗口」是推断，要确认得在真机读 `window.__dshSmoothChatFollow.tally.refused.folding` 是否随跳动一起增长。
+## 0.5.27-dev — 2026-12-07 (branch `dev`)
+
+### 版本号带 dev 渠道标识
+
+`npm run channel dev` 把 `0.5.27-ci` 改成 `0.5.27-dev`。代码与 `ci` 的 `55b121d` 一致，这一支只改渠道。
+## 0.5.27-ci — 2026-12-07 (branch `ci`)
+
+### 回答写完的那一刻不再往上跳
+
+用户报：最后输出完，画面往上跳一下。兄弟仓库 `dsh-chat-smooth` 的 0.4.8 修过同名症状（`overflow-anchor` 被关，收尾收缩时浏览器把 `scrollTop` 钳到底部），但用户说**那个修法没有完全解决**——所以收尾上跳不止一个成因。
+
+### 读代码读出来的第二个成因
+
+`follow-guard.ts` 在三个结构时刻调用 `slide.stop()`。其中两个是「思考行离开 running」与「运行行被移除」，而 `stop()` 会 `cancel()` 掉**消息列自己的滑行动画**：
+
+```
+host 钉底写 scrollTop（+Δ）→ 列被推上去 Δ → 本插件把列下移 Δ 再滑回 0
+滑行还没走完（carried > 0，列仍画在下方）
+运行行被移除 → slide.stop() → cancel() → 列一帧回到 0  →  向上跳 carried 像素
+```
+
+`carried` 最大 320px（宽写 1200px），而**答案的最后一笔往往正是最大的一笔**（收尾的总结块），所以这一跳落在「刚写完」的那一帧。方向也对得上：列画在下方，取消即上移。
+
+### 改了什么
+
+```
+slide/animation.ts     新增 dropCounters()：只取消抵消位移，列自己的滑行留着
+stream-slide.ts        转出 dropCounters()
+follow-guard.ts        两个结构时刻改用 dropCounters()，读者接管仍用 stop()
+constants.ts           新增 CHAT_SETTLING_ATTR
+chat-follow.css        新增一条按该属性打开 overflow-anchor 的规则
+stream-slide.ts        流式标记消失时给滚动容器打上该属性，GLIDE_SETTLE_MS 后摘掉
+```
+
+CSS 那条是兄弟仓库修法的补强：原规则要求「容器里没有任何 `data-streaming` / `data-shimmer`」，可收尾收缩不等这件事——组内某一行可能还带着标记，而读者上方的块已经缩掉几百像素。所以改为由 `stream-slide` 在**丢掉流式标记的那一个变更批次里**显式打属性，那次布局就已经生效。
+
+**抵消位移（counter）为什么必须停**：运行行与吸附的思考标题相对视口固定，它们会跟着列的 transform 一起动；行被移除或标题释放时，那个抵消对象不存在了，留着它只会让元素停在偏移上。所以停抵消、留列。
+
+### 规模与验证
+
+`lib/client.js` 336816 → **338573** bytes；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111/111**；零引用导出 0。
+
+### 没验证到的
+
+真机没看过。这一条的证据是代码路径与方向推导，不是量出来的：要确认得在真机上读 `window.__dshSmoothChatFollow.tally.movedMax` 与那一帧的可见位移。兄弟仓库那次是逐帧采样（`.debug/jump-arm6.js`，19783 帧）才定下来的，本仓还没有同款采样脚本。
 ## 0.5.26 — 2026-12-07 (branch `master`)
 
 ### 正式版收口：去掉预发布后缀

@@ -45,6 +45,8 @@ export const CHAT_SEND_LINK_ATTR = 'data-dsh-claude-send-link'
 
 /** The follow's marks; `follow-hold` also tells a waiting row it is pinned. */
 export const CHAT_FOLLOW_ATTR = 'data-dsh-claude-chat-follow'
+/** On the scroller for GLIDE_SETTLE_MS after the answer stops streaming: the window a finished answer's collapse lands in. */
+export const CHAT_SETTLING_ATTR = 'data-dsh-claude-settling'
 export const FOLLOW_HOLD_ATTR = 'data-dsh-claude-follow-hold'
 
 /** The reveal's marks and the numbers its highlight steps are cut from. */

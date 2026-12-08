@@ -99,6 +99,15 @@ export function install() {
   }
 
   /** Take the mark and the kept height off a row whose layout is about to change. */
+  /**
+   * A row nested inside another flow row — a process group's member — relies on its
+   * outer row for skipping. Skipping it independently changes the height it takes on
+   * reveal, because the inner box stops collapsing margins with the outer one.
+   *
+   * Ported from dsh-claude-style #571, which fixed exactly this.
+   */
+  const isNested = (row: Element) => (row.parentElement?.closest(ROW_SELECTOR) ?? null) !== null
+
   const unmark = (row: Element) => {
     row.removeAttribute(LAID_OUT_ATTR)
     row.removeAttribute(ROW_HEIGHT_ATTR)
@@ -110,6 +119,7 @@ export function install() {
    * @returns whether the row was marked.
    */
   const applyCached = (row: HTMLElement) => {
+    if (isNested(row)) return false
     if (row.hasAttribute(LAID_OUT_ATTR)) return false
     const key = rowHeightKey(row)
     if (key === null) return false
@@ -253,6 +263,10 @@ export function install() {
     followWidth()
     syncSignature()
     for (const row of rows.all()) {
+      if (isNested(row)) {
+        unmark(row)
+        continue
+      }
       if (applyCached(row)) continue
       if (!row.hasAttribute(LAID_OUT_ATTR)) waiting.add(row)
     }
@@ -294,6 +308,10 @@ export function install() {
     // schedule a frame to learn what the attribute already says (upstream 573b1f7).
     let added = false
     for (const row of rowsOf(records)) {
+      if (isNested(row)) {
+        unmark(row)
+        continue
+      }
       if (row.hasAttribute(LAID_OUT_ATTR)) continue
       waiting.add(row)
       added = true
@@ -311,7 +329,13 @@ export function install() {
   const onCachedArrivals = (records: MutationRecord[]) => {
     if (heights.size === 0) return
     syncSignature()
-    for (const row of rowsOf(records)) applyCached(row)
+    for (const row of rowsOf(records)) {
+      if (isNested(row)) {
+        unmark(row)
+        continue
+      }
+      applyCached(row)
+    }
   }
 
   /**

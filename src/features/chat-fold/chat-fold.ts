@@ -1,7 +1,7 @@
 import { CHAT_FOLD_ATTR } from '../../constants'
 import type { HostContext } from '@dsh-smooth-chat/engine/host'
 import type { Ui } from '../../core/feature'
-import { isChatFoldBusy } from './glide/busy'
+import { isChatFoldOpening } from './glide/busy'
 import { installChatFoldGlide } from './fold-glide'
 import { createMessageFold } from './message-fold'
 import { createProcessFold } from './process-fold'
@@ -28,7 +28,7 @@ export function install(_ctx: HostContext, ui: Ui) {
   // The reader's own pasted message folds at a cap, with a toggle under it.
   const messageFold = createMessageFold()
   const stopGlide = installChatFoldGlide()
-  ui.chatFold = { isBusy: isChatFoldBusy }
+  ui.chatFold = { isOpening: isChatFoldOpening }
   return () => {
     delete ui.chatFold
     stream.stop()

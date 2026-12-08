@@ -1,5 +1,39 @@
 # 开发日志
 
+## 0.5.35-dev — 2026-12-08 (branch `dev`)
+
+### 展开时的闪烁：等的这几帧里，身体是全高可见的
+
+用户报：展开过程偶发闪烁。
+
+读代码读出来的时序：
+
+```
+React 插入 body → 天然全高、可见
+  openWhenShaped 等 1–4 帧（body 还在长，就要多等几帧）
+  rollOpen：foldBeginHeightClip + 动画从 from（收起高度）开始
+  → 身体在一帧里从全高缩到 from，再长回去  = 闪
+```
+
+`glide/shape.ts` 的等待本身只测量、不遮挡。这几帧里唯一挡住身体的只有样式表那条入场规则（`@starting-style` 加 transition），而它的选择器要求展开体是标题的**紧邻兄弟且是 div/section/pre/ul**——不匹配的盒子就裸着全高站在那里。
+
+「偶发」也对得上：body 一次就稳定时只等一帧，几乎看不见；body 还在长（markdown 后渲染）时要等满四帧，就明显了。
+
+### 改法
+
+`fold-glide.ts` 的 `openBody`：等待期间把 body 的内联 `opacity` 置 0，滚合开始时还给原值。
+
+归还的时机是**滚合动画创建之后**：那条 fade 是 `fill: backwards` 且停在第一帧（opacity 0），所以写的这一帧没有任何东西露出来。`rollOpen` 返回 null（宿主封顶、没有增长）时没有 fade 接手，那就必须立刻还——否则身体永远看不见。
+
+取消路径也还：`cancelShaping` 现在包一层，先 `stop()` 再 `releaseHold()`——新的折叠或拆卸把它取消时，不能把上一个 body 留在 0。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**；`lib/client.js` 345651 → **345957** bytes（+306）。
+
+### 没验证到的
+
+没有夹具覆盖：要测这个得驱动 `installChatFoldGlide()` 的完整意图链路（点击 → 拦截 → 插入 → 等待 → 滚合），本仓还没有这样的夹具。真机上要确认：展开时身体应当在第一帧就是不可见的，从收起高度长出来，中途不出现全高。
 ## 0.5.34-dev — 2026-12-08 (branch `dev`)
 
 ### 撤回 0.5.32：动画始终展示

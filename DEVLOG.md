@@ -1,5 +1,41 @@
 # 开发日志
 
+## 0.5.33-dev — 2026-12-08 (branch `dev`)
+
+### 扫光（sweep band）：退役移植时留下的那条 shortcut
+
+`process-summary.ts` 顶上写着：
+
+```
+shortcut: one wording (Chinese) and no sweep band; upgrade when this plugin …
+```
+
+这一条就是把那个 shortcut 退役。上游的扫光不是一条样式规则，是一套共享外观，横跨三个特性；本仓只有进程组头部用得上，所以只移植那条路径，但**构造与样式是共享模块**，将来等待行要用不必再抄一遍。
+
+```
+shared/sweep-band.ts      新增：buildSweepBand() 造出 band + glyphs 两个 span，
+                          aria-hidden + inert（装饰副本，读者不该读到两遍）
+chat-fold/fold.css        band 的窗口/遮罩/两条 keyframes；reduced 时整条隐藏
+chat-fold/process-summary.ts
+                          新增 syncBand()：把各 part 克隆进 band，数字克隆成
+                          settled 状态（滚动的数字会让 band 里出现两个不同的数），
+                          句子没变就沿用现有 band；render 末尾调用；
+                          清理与摆放两处循环跳过 band，否则它每帧被当垃圾删掉
+```
+
+**为什么数字要克隆成 settled**：头部那个计数是滚动的（`setCount` 会同时存在 exit / enter / settled 三个数字 span）。原样克隆进 band，band 里就会同时画着旧数和新数——扫光扫过的是两个字叠在一起。
+
+**为什么句子没变就不重建**：宿主重写头部的频率远高于句子真正改变，每次重建都让读者眼皮底下换一份副本。
+
+**reduced motion**：`data-dsh-claude-motion="reduced"` 时 band 直接 `display: none`——扫光的全部意义就是动，静止的扫光是一块色斑。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**；`lib/client.js` 343118 → **347383** bytes（+4265）。
+
+### 没验证到的
+
+真机没看过。band 的可见性依赖宿主 token `--dsw-alias-label-shimmer`，不存在时退到 `--dsw-alias-label-primary`——那样 band 的颜色与标题同色，扫光基本看不出来（不会坏，只是没有效果）。时长用的 `--dsh-claude-period-host-sweep` 本仓没有定义，走 fallback 2.4s；上游的真实值没有取到，节奏可能偏快或偏慢。
 ## 0.5.32-dev — 2026-12-08 (branch `dev`)
 
 ### 减少动态效果：样式表第一次听见了读者的系统设置

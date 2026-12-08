@@ -1,5 +1,39 @@
 # 开发日志
 
+## 0.5.34-dev — 2026-12-08 (branch `dev`)
+
+### 展开时闪一下：等测量的那几帧里，身体是全高可见的
+
+用户报：无论展开什么，展开的内容会闪一下。
+
+时序：
+
+```
+React 插入 body → 天然全高、可见
+openWhenShaped 等 1–4 帧（body 还在长就多等几帧）
+rollOpen → foldBeginHeightClip 裁剪 + 动画从 from（收起高度）建起
+→ 身体在一帧里从全高缩到 from，再长回去 = 闪
+```
+
+`glide/shape.ts` 的等待只测量、不遮挡。这几帧唯一挡住身体的只有 `fold-motion.css` 的入场规则（`@starting-style` 加 transition），而它的选择器要求展开体是**标题的紧邻兄弟且是 `div/section/pre/ul`**——过程组的 body 不匹配，就裸着全高站在那里。所以过程组闪得最明显，「无论展开什么」也都闪。
+
+这条 12-08 修过一次（`ad9a3d7`），后来回滚到 `bcdb277` 时一起被丢掉了。这次按同样的形状重做：
+
+```
+等待开始时  body.style.opacity = '0'（原值记住）
+滚合创建后 releaseHold()  → 那条 fade 是 fill: backwards 且停在第一帧 opacity 0，
+                            写的这一帧没有东西露出来
+rollOpen 返回 null 时立刻还 → 否则身体永远看不见
+取消路径 cancelShaping 先 stop() 再 releaseHold() → 不能把上一个 body 留在 0
+```
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**；`lib/client.js` 345176 → **345482** bytes。
+
+### 没验证到的
+
+真机没看过。夹具装不起「点击 → 拦截 → 插入 → 等待 → 滚合」这条完整意图链，所以这处改动没有自动化覆盖——这也正是它上次被回滚后没人发现又回来了的原因。真机上要确认：展开时身体第一帧就不可见，从收起高度长出来，中途不出现全高。
 ## 0.5.32-dev — 2026-12-08 (branch `dev`)
 
 ### 输出跳来跳去：撤销「折叠窗口只看张开」

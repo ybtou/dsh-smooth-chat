@@ -220,10 +220,33 @@ export function installChatFoldGlide() {
   const openBody = (watch: FoldWatch, target: HTMLElement, from: number, body: HTMLElement) => {
     const streaming = target.closest(`[${ROW_PHASE_ATTRIBUTE}="${RUNNING_STATE}"]`) !== null
     cancelShaping?.()
-    cancelShaping = openWhenShaped(target, from, !streaming, () => {
+    // The wait spans frames, and the body is mounted at its full height in the frame
+    // before it: until the roll starts from the collapsed height, the body paints
+    // whole. The stylesheet's entrance covers that only where its selector matches —
+    // a disclosure body, not a group's — and the roll then snaps the body down and
+    // grows it back. The reader sees the content appear, vanish and grow: the flash
+    // reported as 'expanding anything flashes once'. Held at nought opacity for
+    // exactly the wait; the roll's own fade (fill: backwards, paused on its first
+    // frame) takes the opacity over before this is given back.
+    const previousOpacity = body.style.opacity
+    body.style.opacity = '0'
+    /** Give the opacity back, once and only to what it was. */
+    const releaseHold = () => {
+      if (body.style.opacity === '0') body.style.opacity = previousOpacity
+    }
+    const stop = openWhenShaped(target, from, !streaming, () => {
       cancelShaping = null
-      stopSettleWait = replaceWait(stopSettleWait, foldSettleAfter(watch, rollOpen(target, from, body)))
+      const roll = rollOpen(target, from, body)
+      // After the roll exists: its first frame is opacity zero, so nothing shows in
+      // the frame this writes. With no roll there is nothing to fade, and the body
+      // has to be visible again whatever the reason was.
+      releaseHold()
+      stopSettleWait = replaceWait(stopSettleWait, foldSettleAfter(watch, roll))
     })
+    cancelShaping = () => {
+      stop()
+      releaseHold()
+    }
   }
 
   /** React inserted the body the intent was waiting for (or this intent is dead). */

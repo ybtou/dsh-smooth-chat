@@ -17,3 +17,6 @@ Thumbs.db
 
 # A headless browser profile a local probe left behind
 test/dom/.probe-profile-*/
+
+# 本机约定文件：渠道标识约定表只留在工作区，不进仓库
+/AGENTS.md

@@ -1,19 +1,23 @@
 /* DisclosureRow unmounts closed bodies, so only insertion can transition; height must stay final
-   because host follow and paging anchors track layout. The selectors support both host wrappers;
-   turn-process subtrees are excluded to avoid replaying every nested entrance.
-   The subject opens with the condition the selector already states to its left: a row or a header
-   before it among its own siblings. The browser tries these rules on every element and reads a
-   compound in order, so an element with no such sibling is turned away there, before the last list
-   has it search the siblings of each of its ancestors — in a transcript, every row above it. */
+   because host follow and paging anchors track layout.
+
+   Ported from dsh-claude-style #570. The body is the header's NEXT sibling, so the rule is
+   written that way: `+`, with a tag-keyed subject (`div, section, pre, ul`) the browser can
+   reject on the tag alone. This sheet used to state the same entrance with `~` and a
+   `:is(... ~ *)` subject, which made every element of the transcript walk the siblings of
+   each of its ancestors before it was turned away — paid on every style recalculation, and a
+   roll recalculates styles every frame. Both host wrappers are still covered: a header, or a
+   bare row whose parent is not a header. Turn-process subtrees stay excluded on the same
+   compound. */
 @starting-style {
-  body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-row], [data-disclosure-header]) ~ :where(:is([data-disclosure-row], [data-disclosure-header]) ~ *):not([data-turn-process-member] *, [data-turn-trigger] *):is([data-disclosure-row] ~ *, [data-disclosure-header] ~ * *) {
+  body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row]):not([data-turn-process-member] *, [data-turn-trigger] *) + :is(div, section, pre, ul) {
     opacity: 0;
     translate: 0 -2px;
   }
 }
 
 /* The inserted body fades and rises into place on the stream fade's own token. */
-body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-row], [data-disclosure-header]) ~ :where(:is([data-disclosure-row], [data-disclosure-header]) ~ *):not([data-turn-process-member] *, [data-turn-trigger] *):is([data-disclosure-row] ~ *, [data-disclosure-header] ~ * *) {
+body[data-dsh-smooth-chat][data-dsh-claude-chat-fold] [data-chat-flow] :is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row]):not([data-turn-process-member] *, [data-turn-trigger] *) + :is(div, section, pre, ul) {
   transition: opacity var(--dsh-claude-duration-reveal) var(--dsh-claude-ease-out), translate var(--dsh-claude-duration-reveal) var(--dsh-claude-ease-out);
 }
 

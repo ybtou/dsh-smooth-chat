@@ -81,3 +81,59 @@ body[data-dsh-smooth-chat] .dsh-claude-process-summary-digit[data-dsh-claude-rol
   from { transform: translateY(100%); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+/* ---------- the summary's sweep band ---------- */
+/* Ported from dsh-claude-style's shared/motion.css. A running group's summary wears
+   a highlight band crossing its words: the band is a window over the summary's box
+   with one tinted copy of the words inside it, travelling the other way so the two
+   transforms cancel and the tint stays on the glyphs. The window clips the travel,
+   so it never widens a scrolling ancestor. */
+body[data-dsh-smooth-chat] .dsh-claude-sweep-band {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: var(--dsw-alias-label-shimmer, var(--dsw-alias-label-primary));
+  mask-image: linear-gradient(105deg, transparent 0%, #000 40% 60%, transparent 100%);
+  transform: translateX(-100%);
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: translateX(100%);
+}
+
+/* The band is laid over its owner, so the owner has to be the positioning box. */
+body[data-dsh-smooth-chat] .dsh-claude-process-summary {
+  position: relative;
+}
+
+/* A one-line owner's copy is generated from `data-text`; this one carries cloned
+   markup instead, so nothing is written twice in the document. */
+body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs[data-text]::after {
+  content: attr(data-text);
+}
+
+@keyframes dsh-claude-sweep-window {
+  0% { transform: translateX(-100%); }
+  66.6667%, 100% { transform: translateX(100%); }
+}
+
+@keyframes dsh-claude-sweep-glyphs {
+  0% { transform: translateX(100%); }
+  66.6667%, 100% { transform: translateX(-100%); }
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-sweep-band {
+  animation: dsh-claude-sweep-window var(--dsh-claude-period-host-sweep, 2.4s) var(--dsh-claude-ease-host-sweep, linear) var(--dsh-claude-duration-host-sweep-delay, 0s) infinite var(--dsh-claude-loop-play-state, running);
+}
+
+body[data-dsh-smooth-chat] .dsh-claude-sweep-glyphs {
+  animation: dsh-claude-sweep-glyphs var(--dsh-claude-period-host-sweep, 2.4s) var(--dsh-claude-ease-host-sweep, linear) var(--dsh-claude-duration-host-sweep-delay, 0s) infinite var(--dsh-claude-loop-play-state, running);
+}
+

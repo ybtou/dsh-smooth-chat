@@ -33,6 +33,31 @@ interface RevealPaintHooks {
 export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks) {
   const { addStep, clearHighlights, runColour, showStep } = hooks
 
+  /** The stretch each step drew last, so a step that did not move is not drawn again. */
+  const drawnSpans: ({ node: Text, start: number, end: number }[] | null)[] = new Array(CHAT_REVEAL_STEPS).fill(null)
+
+  /** Forget what the table holds: it was just cleared, so every step must be drawn again. */
+  const forgetDrawn = () => {
+    for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) drawnSpans[step] = null
+  }
+
+  /**
+   * Whether two segment lists cover the same stretch of the same nodes.
+   *
+   * A segment is rebuilt every frame, so identity says nothing; what the highlight
+   * holds is the text between two offsets in one node, and that is what is compared.
+   */
+  const sameSpans = (previous: readonly { node: Text, start: number, end: number }[] | null, next: readonly { node: Text, start: number, end: number }[]) => {
+    if (previous === null || previous.length !== next.length) return false
+    for (let index = 0; index < next.length; index += 1) {
+      const was = previous[index]
+      const now = next[index]
+      if (was === undefined || now === undefined) return false
+      if (was.node !== now.node || was.start !== now.start || was.end !== now.end) return false
+    }
+    return true
+  }
+
   /**
    * The main thread is full: the segments in hand are settled, and new
    * characters arrive at full strength for a while.
@@ -48,6 +73,7 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
     state.lastFrameAt = 0
     state.liveRuns.length = 0
     clearHighlights()
+    forgetDrawn()
   }
 
   /** Queue the next paint frame. */
@@ -81,6 +107,7 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
     state.cancelPaintFrame = null
     if (state.liveRuns.length === 0) {
       clearHighlights()
+      forgetDrawn()
       return
     }
     /** The segments to draw now; null means the whole table. */
@@ -227,6 +254,11 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
     const drawStep = only === null ? showStep : addStep
     for (let step = 0; step < CHAT_REVEAL_STEPS; step += 1) {
       const list = buckets[step] ?? []
+      // A full paint redraws the same stretch when nothing in this step moved, and
+      // a long answer carries hundreds of segments: one StaticRange per segment per
+      // step per frame is the allocation this loop used to make. Comparing the spans
+      // costs one walk and allocates nothing, and the highlight keeps what it holds.
+      if (only === null && sameSpans(drawnSpans[step], list)) continue
       // A StaticRange does not track DOM changes, and every frame builds them
       // from the fresh snapshot, so tracking is not needed; a live Range would
       // have the page fix its boundaries on every DOM change until collected.
@@ -237,9 +269,13 @@ export function createRevealPainter(state: RevealState, hooks: RevealPaintHooks)
         endOffset: segment.end,
       }))
       drawStep(step, ranges)
+      if (only === null) drawnSpans[step] = list.map(segment => ({ node: segment.node, start: segment.start, end: segment.end }))
     }
     if (state.liveRuns.length > 0) scheduleFrame()
-    else clearHighlights()
+    else {
+      clearHighlights()
+      forgetDrawn()
+    }
   }
 
   return paint

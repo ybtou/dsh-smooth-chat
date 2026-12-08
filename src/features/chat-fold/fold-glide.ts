@@ -27,7 +27,7 @@ const FOLD_INTENT_TTL_MS = 500
 function foldRoll(target: HTMLElement, from: number, to: number, reach = () => foldVisibleReach(target)) {
   const visible = reach()
   const duration = foldRollDuration(visible)
-  markChatFoldBusy(duration)
+  markChatFoldBusy(duration, to > from)
   const roll = target.animate(foldRollKeys(target, from, to, visible), { duration, easing: 'linear', fill: 'both' })
   return { roll, duration }
 }
@@ -163,7 +163,7 @@ export function installChatFoldGlide() {
     // A page that stops painting (a hidden tab) postpones that frame; the clip
     // this roll installed must not outlive the wait.
     window.setTimeout(startRoll, FOLD_ROLL_BACKSTOP_MS)
-    stopBusyWatch = replaceWait(stopBusyWatch, foldKeepBusy(growing))
+    stopBusyWatch = replaceWait(stopBusyWatch, foldKeepBusy(growing, true))
     growing.onfinish = () => {
       growing.cancel()
       fade.cancel()
@@ -192,7 +192,7 @@ export function installChatFoldGlide() {
     // `forwards` keeps it gone through the click replay and React's unmount.
     const shutBody = foldExpandedBody(fold.control)
     const shutFade = shutBody === null ? null : foldBodyFade(shutBody, false, duration)
-    stopBusyWatch = replaceWait(stopBusyWatch, foldKeepBusy(shrinking))
+    stopBusyWatch = replaceWait(stopBusyWatch, foldKeepBusy(shrinking, false))
     // A backstop: if onfinish never arrives for any reason, the click must not stay locked.
     const release = window.setTimeout(() => {
       glideShutting = false
@@ -220,10 +220,32 @@ export function installChatFoldGlide() {
   const openBody = (watch: FoldWatch, target: HTMLElement, from: number, body: HTMLElement) => {
     const streaming = target.closest(`[${ROW_PHASE_ATTRIBUTE}="${RUNNING_STATE}"]`) !== null
     cancelShaping?.()
-    cancelShaping = openWhenShaped(target, from, !streaming, () => {
+    // The wait spans frames, and the body is mounted at its full height in the
+    // frame before it: until the roll starts from the collapsed height, the body
+    // paints whole. The stylesheet's entrance covers that only where its selector
+    // matches, and the roll then snaps the body down and grows it back — the flash
+    // a reader reports as the fold flickering. Held at zero opacity for exactly
+    // the wait; the roll's own fade (fill: backwards, paused at its first frame)
+    // takes the opacity over before this is given back.
+    const previousOpacity = body.style.opacity
+    body.style.opacity = '0'
+    /** Give the opacity back, once and only to what it was. */
+    const releaseHold = () => {
+      if (body.style.opacity === '0') body.style.opacity = previousOpacity
+    }
+    const stop = openWhenShaped(target, from, !streaming, () => {
       cancelShaping = null
-      stopSettleWait = replaceWait(stopSettleWait, foldSettleAfter(watch, rollOpen(target, from, body)))
+      const roll = rollOpen(target, from, body)
+      // After the roll exists: its first frame is opacity zero, so nothing shows
+      // in the frame this writes. With no roll there is nothing to fade, and the
+      // body has to be visible again whatever the reason was.
+      releaseHold()
+      stopSettleWait = replaceWait(stopSettleWait, foldSettleAfter(watch, roll))
     })
+    cancelShaping = () => {
+      stop()
+      releaseHold()
+    }
   }
 
   /** React inserted the body the intent was waiting for (or this intent is dead). */

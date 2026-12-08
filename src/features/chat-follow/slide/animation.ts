@@ -60,9 +60,53 @@ export function createSlideAnimation(): SlideAnimation {
   }
   const carried = () => (glide === null ? 0 : slideCarried(glide, performance.now()))
 
+  /** The element a counter-slide holds still, or null once its animation is gone. */
+  const counterTarget = (animation: Animation) => {
+    const effect = animation.effect
+    const target = effect instanceof KeyframeEffect ? effect.target : null
+    return target instanceof HTMLElement ? target : null
+  }
+
+  /**
+   * Whether the counters of the slide in flight hold exactly these elements.
+   *
+   * Only then can the running animations be re-timed instead of rebuilt: a counter
+   * set that changed needs a new animation for the element that joined or left.
+   */
+  const sameCounters = (counters: readonly HTMLElement[]) => {
+    if (glide === null || glide.counters.length !== counters.length) return false
+    for (let index = 0; index < counters.length; index += 1) {
+      if (counterTarget(glide.counters[index]!) !== counters[index]) return false
+    }
+    return true
+  }
+
   const start = (flow: HTMLElement, counters: readonly HTMLElement[], from: number, duration: number) => {
-    stop()
     const timing = { duration, easing: motionEase(GLIDE_EASE_TOKEN) }
+    // The same column and the same counters: re-time what is already running.
+    // A roll resizes the column every frame, so this path is the fold's own case —
+    // a fresh Animation object per frame is allocation the compositor then has to
+    // set up again, which is what a reader feels as the door stuttering.
+    if (glide !== null && sameCounters(counters) && counterTarget(glide.column) === flow) {
+      const columnEffect = glide.column.effect as KeyframeEffect
+      columnEffect.setKeyframes([{ transform: `translateY(${from}px)` }, { transform: 'translateY(0px)' }])
+      columnEffect.updateTiming(timing)
+      glide.column.currentTime = 0
+      for (const [index, counter] of glide.counters.entries()) {
+        const effect = counter.effect
+        if (!(effect instanceof KeyframeEffect)) continue
+        effect.setKeyframes([{ transform: `translateY(${-from}px)` }, { transform: 'translateY(0px)' }])
+        effect.updateTiming(timing)
+        counter.currentTime = 0
+        void index
+      }
+      glide.from = from
+      glide.duration = duration
+      glide.madeAt = performance.now()
+      clearInlineOffset()
+      return
+    }
+    stop()
     // This frame's paint: the offset the write just took away, put back before
     // the animation exists (see inlineOffset).
     clearInlineOffset()

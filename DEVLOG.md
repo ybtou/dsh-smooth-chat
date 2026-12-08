@@ -1,3 +1,246 @@
+# 开发日志
+
+## 0.5.35-dev — 2026-12-08 (branch `dev`)
+
+### 展开时的闪烁：等的这几帧里，身体是全高可见的
+
+用户报：展开过程偶发闪烁。
+
+读代码读出来的时序：
+
+```
+React 插入 body → 天然全高、可见
+  openWhenShaped 等 1–4 帧（body 还在长，就要多等几帧）
+  rollOpen：foldBeginHeightClip + 动画从 from（收起高度）开始
+  → 身体在一帧里从全高缩到 from，再长回去  = 闪
+```
+
+`glide/shape.ts` 的等待本身只测量、不遮挡。这几帧里唯一挡住身体的只有样式表那条入场规则（`@starting-style` 加 transition），而它的选择器要求展开体是标题的**紧邻兄弟且是 div/section/pre/ul**——不匹配的盒子就裸着全高站在那里。
+
+「偶发」也对得上：body 一次就稳定时只等一帧，几乎看不见；body 还在长（markdown 后渲染）时要等满四帧，就明显了。
+
+### 改法
+
+`fold-glide.ts` 的 `openBody`：等待期间把 body 的内联 `opacity` 置 0，滚合开始时还给原值。
+
+归还的时机是**滚合动画创建之后**：那条 fade 是 `fill: backwards` 且停在第一帧（opacity 0），所以写的这一帧没有任何东西露出来。`rollOpen` 返回 null（宿主封顶、没有增长）时没有 fade 接手，那就必须立刻还——否则身体永远看不见。
+
+取消路径也还：`cancelShaping` 现在包一层，先 `stop()` 再 `releaseHold()`——新的折叠或拆卸把它取消时，不能把上一个 body 留在 0。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**；`lib/client.js` 345651 → **345957** bytes（+306）。
+
+### 没验证到的
+
+没有夹具覆盖：要测这个得驱动 `installChatFoldGlide()` 的完整意图链路（点击 → 拦截 → 插入 → 等待 → 滚合），本仓还没有这样的夹具。真机上要确认：展开时身体应当在第一帧就是不可见的，从收起高度长出来，中途不出现全高。
+## 0.5.34-dev — 2026-12-08 (branch `dev`)
+
+### 撤回 0.5.32：动画始终展示
+
+0.5.32 把 `motionReduced()` 从常量 `false` 改成读系统设置，并给样式表加了 `data-dsh-claude-motion` 的门。读者的决定是：**始终展示动态效果**，不跟随系统。
+
+`git revert` 掉那次提交，`motionReduced()` 与 `systemPrefersReducedMotion()` 回到常量 `false`，`installMotionAttribute()` 与那个属性一并消失。
+
+顺带清掉 0.5.33 扫光里跟着加的门：`fold.css` 里两条 `:not([data-dsh-claude-motion="reduced"])` 与一条 `display: none` 已经无主——那个属性再也不会被写，留着就是三条永远为真/永远不命中的死规则。扫光的动画改成无条件。
+
+验证：typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**。
+## 0.5.33-dev — 2026-12-08 (branch `dev`)
+
+### 扫光（sweep band）：退役移植时留下的那条 shortcut
+
+`process-summary.ts` 顶上写着：
+
+```
+shortcut: one wording (Chinese) and no sweep band; upgrade when this plugin …
+```
+
+这一条就是把那个 shortcut 退役。上游的扫光不是一条样式规则，是一套共享外观，横跨三个特性；本仓只有进程组头部用得上，所以只移植那条路径，但**构造与样式是共享模块**，将来等待行要用不必再抄一遍。
+
+```
+shared/sweep-band.ts      新增：buildSweepBand() 造出 band + glyphs 两个 span，
+                          aria-hidden + inert（装饰副本，读者不该读到两遍）
+chat-fold/fold.css        band 的窗口/遮罩/两条 keyframes；reduced 时整条隐藏
+chat-fold/process-summary.ts
+                          新增 syncBand()：把各 part 克隆进 band，数字克隆成
+                          settled 状态（滚动的数字会让 band 里出现两个不同的数），
+                          句子没变就沿用现有 band；render 末尾调用；
+                          清理与摆放两处循环跳过 band，否则它每帧被当垃圾删掉
+```
+
+**为什么数字要克隆成 settled**：头部那个计数是滚动的（`setCount` 会同时存在 exit / enter / settled 三个数字 span）。原样克隆进 band，band 里就会同时画着旧数和新数——扫光扫过的是两个字叠在一起。
+
+**为什么句子没变就不重建**：宿主重写头部的频率远高于句子真正改变，每次重建都让读者眼皮底下换一份副本。
+
+**reduced motion**：`data-dsh-claude-motion="reduced"` 时 band 直接 `display: none`——扫光的全部意义就是动，静止的扫光是一块色斑。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 **0**；`lib/client.js` 343118 → **347383** bytes（+4265）。
+
+### 没验证到的
+
+真机没看过。band 的可见性依赖宿主 token `--dsw-alias-label-shimmer`，不存在时退到 `--dsw-alias-label-primary`——那样 band 的颜色与标题同色，扫光基本看不出来（不会坏，只是没有效果）。时长用的 `--dsh-claude-period-host-sweep` 本仓没有定义，走 fallback 2.4s；上游的真实值没有取到，节奏可能偏快或偏慢。
+## 0.5.32-dev — 2026-12-08 (branch `dev`)
+
+### 减少动态效果：样式表第一次听见了读者的系统设置
+
+`core/motion.ts` 的 `motionReduced()` 一直是 `return false`，注释写明是移植时的取舍——「the animation is always on」。这个答案只到得了引擎：折叠的入场是 `@starting-style` 加一条 `transition`，路径里没有一行脚本，所以系统开着「减少动态效果」时，展开体照样淡入、照样上移 2px。上游用 body 上的 `data-dsh-claude-motion="reduced"` 在 CSS 里挡，本仓没有这个属性（`git grep` 为空）。
+
+改动：
+
+```
+constants.ts     CHAT_MOTION_ATTR / MOTION_REDUCED
+core/motion.ts   motionReduced() 与 systemPrefersReducedMotion() 读系统设置；
+                 installMotionAttribute() 把答案写到 body，并跟随 matchMedia 变化
+entry.ts         在 adoptSkin 之前调用，首帧之前就写好
+fold-motion.css  两条入场规则加 :not([...="reduced"])；reason 窗口两条 reduced 规则
+```
+
+这样引擎的判据与样式表的判据读的是同一个答案，不会一个停一个动。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；`lib/client.js` 见下一次提交的对比。
+
+### 没验证到的
+
+没有真机确认：要打开系统的「减少动态效果」，看展开体是否还淡入、看 body 上是否出现 `data-dsh-claude-motion="reduced"`。另外这条把「动画永远开」这个既有决定反过来了——如果读者本来就不该有这个开关，这一条要回退。
+## 0.5.31-dev — 2026-12-08 (branch `dev`)
+
+### 折叠入场选择器换成上游的相邻兄弟形状（#570）
+
+对比上游 `fold-motion.css` 与本仓同名文件，入场规则的选择器形状差得很远。
+
+本仓（旧）：
+
+```css
+:is([data-disclosure-row], [data-disclosure-header])
+  ~ :where(:is([data-disclosure-row], [data-disclosure-header]) ~ *)
+  :not([data-turn-process-member] *, [data-turn-trigger] *)
+  :is([data-disclosure-row] ~ *, [data-disclosure-header] ~ * *)
+```
+
+上游：
+
+```css
+:is([data-disclosure-header], :not([data-disclosure-header]) > [data-disclosure-row])
+  :not([data-turn-process-member] *, [data-turn-trigger] *)
+  + :is(div, section, pre, ul)
+```
+
+差别不在写法，在匹配成本。展开体就是标题的**紧邻**下一个兄弟，上游直接写成 `+`，主语是 `div/section/pre/ul` 这类标签——浏览器在标签上就能否掉绝大多数元素。旧写法用 `~`，末尾还有一个 `:is(... ~ *)` 主语，等于让**每一个**元素先走一遍「自己的祖先有没有前面的兄弟匹配」的搜索；转写录里那就是它上方的每一行。本仓那段注释自己也承认了这一点（「before the last list has it search the siblings of each of its ancestors」）——当时是用一段说明绕开了成本，而不是把选择器改对。
+
+样式重算是每帧都发生的，折叠滚动时更是一帧一次。这条规则的成本按整列的行数算，正是「展开折叠略有卡顿」的合理来源之一。
+
+改成上游的形状，两个宿主包裹仍都覆盖（标题本身，或父级不是标题的裸行），进程组子树仍在同一个复合选择器上排除。本文件里已经没有任何 `~` 主语。
+
+### 规模与验证
+
+`lib/client.js` 341564 → **341649** bytes（+85）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用引用 0。
+
+### 没验证到的
+
+DOM 夹具不加载插件样式表（都是自带 `<style>`），所以这条改动没有夹具覆盖，只有 114 条既有用例没被打破。旧选择器还多覆盖了一种形状：展开体是标题之后**更深一层**的后代（`[data-disclosure-header] ~ * *`）。若宿主某个展开体不是紧邻兄弟，它现在不再淡入——真机上如果某个盒子突然「硬出现」，先看这里。
+## 0.5.30-dev — 2026-12-08 (branch `dev`)
+
+### 跟进上游：嵌套过程行不再单独跳过（#571）
+
+查上游自 `573b1f7` / `d4f55e6` 之后的三条提交，只有一条适用于本仓。
+
+| 上游 | 内容 | 本仓 |
+| --- | --- | --- |
+| `c9e7502` | 单表 CSSOM 规则原地更新，去掉 535 KB 常驻样式串 | **已有**：`sheet-rewrite.ts` 一直是 CSSOM 原地改写（sodium 那次移植） |
+| `c0f7d76` | 表格滚动阴影改纯 CSS；**修正 row-skip 对嵌套过程行的跳过** | 前半不适用（本仓没有那个特性）；后半**移植** |
+| `7ae208b` | 样式表重写标记复位 | 不适用：那是上游自己的样式引擎，本仓的实现不同 |
+
+### 移植了什么
+
+`row-skip.ts` 新增 `isNested(row)`：一行如果嵌在另一行里面（进程组的成员），它的跳过交给外层行，自己不单独跳过。上游的理由写在注释里：单独跳过会改变它 reveal 时的高度，因为内层盒子不再与外层合并外边距。
+
+四处落点：`applyCached` 直接返回 false；`collect`、`onArrivals`、`onCachedArrivals` 三条路径上遇到嵌套行就 `unmark` 并跳过。
+
+本仓原来没有这条判据，所以进程组里的成员行一直被独立打上跳过标记——外层行已经跳过一次，内层再跳一次，折叠展开时的高度与真实值对不上。这与「展开折叠略有卡顿」可能是同一件事的两面：每次折叠都要为这些行重新量一次高度。
+
+### 规模与验证
+
+`lib/client.js` 341202 → **341564** bytes；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；零引用导出 0。
+
+### 没验证到的
+
+没有夹具直接证明「嵌套行不跳过之后折叠更顺」——这一条来自上游的修复与其注释，加上本仓确实缺这条判据。真机上要看折叠时的高度是否与展开后一致。
+## 0.5.29-dev — 2026-12-08 (branch `dev`)
+
+### 淡入与展开折叠的每帧开销
+
+用户报：文字淡入略有卡顿，展开折叠也一样。两处各有一个确定的每帧浪费，都不涉及视觉参数。
+
+### 一、滑行每帧重建一个 Animation
+
+`slide/animation.ts` 的 `start()` 是先 `stop()` 再 `flow.animate(...)`。而**折叠的高度滚合每帧都在改列的尺寸**，于是 `onResize` 每帧触发一次、每帧取消并新建一个 WAAPI 动画（外加每个抵消位一条）。合成器每帧重新设置一条动画，读起来就是门在抖。
+
+改成：列与抵消位集合都没变时，用 `setKeyframes` + `updateTiming` + `currentTime = 0` 就地重定时，不再新建对象；集合变了才走原来的重建路径（抵消对象换了就必须给新元素建动画）。
+
+夹具 `test/dom/slide-reuse.html` 直接数 `Element.prototype.animate` 的调用：30 帧连续重定时，改动前 30 次，现在 **1 次**；抵消位加入时仍然新建（2 个对象：列 + 新抵消位）。
+
+### 二、淡入每帧重建全部 StaticRange
+
+`reveal-paint.ts` 每帧为**每个片段**建一个 `StaticRange`，八个档位各建一遍。长回答上片段数以百计，即每帧数百次分配，全部落在宿主自己的提交任务后面。
+
+改成：每个档位记住上一帧画的那段文字（节点 + 起止偏移）。本帧这段没动就整档跳过——高亮里已经就是它，不必重设。比较是一次遍历、零分配。表被清空时（`clearHighlights`）同步清掉这份记忆，否则下一帧会以为已经画过。
+
+### 规模与验证
+
+`lib/client.js` 338964 → **341202** bytes（+2238）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111 → 114/114**（新增 slide-reuse 3 条）；零引用导出 0。
+
+### 没验证到的
+
+两处都是「每帧少做一次分配」的改动，真机上到底顺了多少没有量：要读 `#smooth-chat-profile` 面板的 paint 读数，或按兄弟仓库的办法逐帧采样。`slide-reuse` 只证明了对象数从 30 降到 1，没有证明帧间隔。
+## 0.5.28-dev — 2026-12-08 (branch `dev`)
+
+### 工具出现时平滑滚动偶发失效：折叠窗口被当成了「位置不归我管」
+
+用户报：工具出现时，平滑滚动偶发直接跳动。
+
+### 查到的判据错误
+
+`chat-fold/glide/busy.ts` 的 `markChatFoldBusy()` 只有一个调用者：`fold-glide.ts` 的 `foldRoll()`——**按下/自动滚动一个 disclosure 的高度**。而它会滚动位置的只有 `process-fold.ts`，那条路径根本不标 busy。
+
+也就是说 `foldBusy()` 的含义一直是「有门在动」，但跟随把它读成了「位置不归我管」，于是 `holdCheck()` 直接 `slide.stop()`、`slideWanted()` 直接拒绝。可那扇门**不写滚动位置**——宿主钉底写的位置，只有滑行在偿还。
+
+触发时机正好对得上：模型结束思考、开始调工具时，思考行 running→done 被自动滚合 → `foldRoll` 标 busy → 同一窗口里工具行挂上 → 滑行被拒 → 那一笔写入一帧落地。这就是「工具出现时偶发跳动」，偶发是因为要思考行恰好在那一刻滚合。
+
+### 改了什么
+
+把方向带进这个窗口：
+
+```
+glide/busy.ts        markChatFoldBusy(duration, opening) / keepChatFoldBusy(opening) / isChatFoldOpening()
+fold-glide.ts        foldRoll 用 to > from 判定方向；两处 foldKeepBusy 带上 growing / shrinking
+glide/wait.ts        foldKeepBusy(roll, opening) 透传
+core/feature.ts      ChatFoldHandle 去掉 isBusy，只留 isOpening
+chat-fold.ts         发布 isOpening
+chat-follow.ts       传 foldOpening
+follow-guard.ts      选项换成 foldOpening
+stream-slide.ts      三处「停下」判据从 foldBusy() 改成 foldOpening()
+```
+
+语义：**只有门在张开时才让位**——那时滑行把列画在下方，张开中的 body 会长过那个偏移，压住后面的内容（`c6e107e` 修的就是这个）。门在合上时不写位置，跟随继续偿还宿主那一笔，工具行落地才有滑行。
+
+`isBusy` 随之变死（全仓只剩它自己在用），按 §4 一并删除。
+
+### 规模与验证
+
+`lib/client.js` 338574 → **338964** bytes（+390）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111/111**；零引用导出 0。
+
+### 没验证到的
+
+真机没看过。判据是读代码读出来的：`markChatFoldBusy` 的唯一调用者是 glide、而 glide 不写滚动位置，这两件事在源码里是确定的；「思考行滚合与工具行到达撞在同一窗口」是推断，要确认得在真机读 `window.__dshSmoothChatFollow.tally.refused.folding` 是否随跳动一起增长。
+## 0.5.27-dev — 2026-12-07 (branch `dev`)
+
+### 版本号带 dev 渠道标识
+
+`npm run channel dev` 把 `0.5.27-ci` 改成 `0.5.27-dev`。代码与 `ci` 的 `55b121d` 一致，这一支只改渠道。
 ## 0.5.27-ci — 2026-12-07 (branch `ci`)
 
 ### 回答写完的那一刻不再往上跳
@@ -38,8 +281,15 @@ CSS 那条是兄弟仓库修法的补强：原规则要求「容器里没有任�
 ### 没验证到的
 
 真机没看过。这一条的证据是代码路径与方向推导，不是量出来的：要确认得在真机上读 `window.__dshSmoothChatFollow.tally.movedMax` 与那一帧的可见位移。兄弟仓库那次是逐帧采样（`.debug/jump-arm6.js`，19783 帧）才定下来的，本仓还没有同款采样脚本。
-# 开发日志
+## 0.5.26-dev — 2026-12-07 (branch `dev`)
 
+### 版本号带 dev 渠道标识
+
+集成分支的构建要能自己说明来路：同一个源码从四条渠道发出，页面里的 `window.__dshSmoothChatVersion` 是判断手上这份是哪个渠道的唯一依据。
+
+`npm run channel dev` 把 `0.5.26-ci` 改成 `0.5.26-dev`。三条预发布标识（`ci` / `dev` / `rc.N`）都排在正式版之前，所以 npm 不会把候选当成正式版的升级。
+
+这一支只改渠道标识，不动代码：树与 `ci` 的 `1a90b54` 一致。
 ## 0.5.26-ci — 2026-12-07 (branch `ci`)
 
 ### 子工具的展开与收缩不再淡入淡出（含 alpha.3 的退场上滑）

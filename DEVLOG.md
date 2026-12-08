@@ -1,5 +1,55 @@
 # 开发日志
 
+## 0.5.35-dev — 2026-12-08 (branch `dev`)
+
+### 回合那一行「已完成，用时 X」也有折叠动画了
+
+上一版给它加的是「一起淡入 + 上浮 2px」，被否：要的是折叠本身。那条提交已 `git revert`（`33b9243`），这里重做成高度滚动。
+
+### 为什么能滚：行是连续的兄弟
+
+宿主的 `processHidden` 决定了这一行不开 body（见上一条 `2bfd1d4` 的解读，依然成立）。但被它带回来的成员行是**同一个列里的连续兄弟**：把每一行裁到零高度、再让所有行在**同一段时长**里长回各自的高度，它们组成的整块就是在一帧帧地长——这就是折叠。
+
+### 关键：裁剪必须在提交里、在绘制之前
+
+行被 `display: none` 藏着，没有高度可量。能做的顺序只有：宿主摘掉属性的那次提交 → 立刻量（强制一次样式与布局）→ 立刻裁到零并建动画。如果这一步落到了绘制之后，读者就会先看到整块全高、再缩回去——正是上一节那个闪。
+
+所以订阅用 `beforePaint: true`：小批次本来就在 MutationObserver 的回调里同步跑（也在绘制前），大批次会被切成 8ms 的片**在绘制后**送达，那时就晚了。
+
+### 改了什么
+
+```
+src/contracts/dom.ts                          TURN_PROCESS_HIDDEN_ATTRIBUTE
+src/features/chat-fold/turn-roll.ts           新增：订阅该属性的移除，逐行从零高度滚回原高
+src/features/chat-fold/chat-fold.ts           在 glide 之后安装，teardown 一并收回
+src/features/chat-fold/chat-fold.manifest.ts  契约表登记 process.turn-hidden
+test/dom/turn-roll.html                       夹具 6 条
+```
+
+细节：
+
+- **一次布局**：先把所有行的高度读完，再统一写，不是每行一读一写。
+- **一个时长**：`foldRollDuration(总高度)`，所有行共用。各行用各自的时长会让整块长得参差。
+- **复用 `foldBeginHeightClip`**：它顺带打上 `data-dsh-claude-rolling`，样式表那条 `> * { flex: none !important }` 才会生效——否则行内的 flex 子元素会在收缩时被压扁。
+- **`fill: none` + `onfinish/oncancel` 清内联样式**：滚完把行交回它自己的样式，`cancel` 也走同一条路（拆卸、会话切换）。
+
+### 上游有没有
+
+没有。`dsh-claude-style` 的 `fold-glide.ts` 里有同一句注释——「A turn's header and its trigger notice are skipped whole」，上游也把这一行整条跳过，也没给它别的补救。所以这一条是本仓自己的方案，不照上游。
+
+### 规模与验证
+
+改了 4 个源文件、加 1 个模块、加 1 个夹具；`lib/client.js` 345482 → **347293** bytes（+1811）。
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` 114 → **120/120**（新增 turn-roll 6 条）；零引用导出 **0**；`check-host-contracts` 三版核对 **45 个标记齐**。
+
+夹具钉的六条：每行都从 `0px` 起滚、滚到行真实的高度、`fill: none`、滚完内联高度与滚动条标记都清掉、折叠方向零条动画、超过 24 行一条都不发。
+
+### 量过但没改 / 没验证到的
+
+- **24 行的上限是拍的。** 夹具只证明「超过就不发」，没量 24 条高度动画会不会掉帧。真机上长回合展开如果仍顿，这个数要往下调，或者改成只滚首尾。
+- **真机没看过。** 夹具的行是普通块元素；宿主那一行的实际盒模型（`useFlowHidden` 用 `display:none` 还是 `hidden` 属性、行内有没有自己的 `height` 或 `min-height`）会让实测高度与这里不同。真机上要看：展开时整块从零长出来，中途不出现全高，展开完行间没有留下空隙。
+- **没做大回合的替代方案。** 超过上限时「照宿主原样」是瞬现，与有动画的短回合不一致。要不要为长回合做分段滚（比如只滚前 24 行）没有定，因为那会让尾部突然出现。
 ## 0.5.34-dev — 2026-12-08 (branch `dev`)
 
 ### 展开时闪一下：等测量的那几帧里，身体是全高可见的

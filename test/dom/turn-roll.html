@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>turn roll: the rows a turn brings back grow from nought</title>
+<style>
+  /* The host takes a folded row out of the layout; a flow row is a block. */
+  .row { display: block; padding: 4px 0; }
+  .row[data-turn-process-hidden] { display: none; }
+</style>
+<div id="root"></div>
+<script src="./turn-roll.js"></script>
+<script>
+const { installTurnRoll } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+
+const made = []
+const nativeAnimate = Element.prototype.animate
+Element.prototype.animate = function (keyframes, timing) {
+  made.push({ element: this, keyframes, timing })
+  return nativeAnimate.call(this, keyframes, timing)
+}
+
+installTurnRoll()
+
+function row(text) {
+  const el = document.createElement("div")
+  el.className = "row"
+  el.setAttribute("data-chat-flow-kind", "assistant-step")
+  el.setAttribute("data-turn-process-hidden", "")
+  el.textContent = text
+  document.getElementById("root").append(el)
+  return el
+}
+
+const run = async () => {
+  const rows = [row("一"), row("二"), row("三")]
+  await frame()
+  made.length = 0
+  for (const el of rows) el.removeAttribute("data-turn-process-hidden")
+  await frame()
+
+  cases.push({
+    name: "every row the fold brings back rolls from nought",
+    ok: made.length === rows.length && made.every(item => item.keyframes[0].height === "0px"),
+    detail: `${made.length} roll(s) for ${rows.length} rows, first frame ${made[0]?.keyframes?.[0]?.height}`,
+  })
+  // The row is out of the layout while it is hidden, so its real height can only
+  // be read once the fold has shown it: compare the roll's end against that.
+  const settled = await new Promise(resolve => setTimeout(() => {
+    resolve(rows.map(el => Math.round(el.getBoundingClientRect().height * 100) / 100))
+  }, 900))
+  cases.push({
+    name: "the roll ends at the height the row really has",
+    ok: made.every((item, index) => item.keyframes[1].height === `${settled[index]}px`),
+    detail: made.map(item => item.keyframes[1].height).join(", ") + ` for ${settled.join(", ")}`,
+  })
+  cases.push({
+    name: "the clip is the fold's own, so the row lands back in its own hands",
+    ok: made.every(item => item.timing.fill === "none"),
+    detail: `fill ${made[0]?.timing?.fill}`,
+  })
+  const clipGone = rows.every(el => el.style.height === "" && el.style.overflow === "" && !el.hasAttribute("data-dsh-claude-rolling"))
+  cases.push({
+    name: "the clip goes off once the roll finishes",
+    ok: clipGone,
+    detail: rows.map(el => `height=${JSON.stringify(el.style.height)}`).join(" "),
+  })
+
+  // Closing is the host taking the layout away in the same commit.
+  made.length = 0
+  for (const el of rows) el.setAttribute("data-turn-process-hidden", "")
+  await frame()
+  await frame()
+  cases.push({
+    name: "closing asks for no roll",
+    ok: made.length === 0,
+    detail: `${made.length} roll(s) on the way in`,
+  })
+
+  // A roll per row is a layout per row per frame: a long turn stands as the host drew it.
+  const many = Array.from({ length: 30 }, (_, index) => row("行" + index))
+  await frame()
+  made.length = 0
+  for (const el of many) el.removeAttribute("data-turn-process-hidden")
+  await frame()
+  cases.push({
+    name: "a turn past the limit stands as the host drew it",
+    ok: made.length === 0,
+    detail: `${made.length} roll(s) for 30 rows`,
+  })
+
+  Element.prototype.animate = nativeAnimate
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => {
+  window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] }
+  document.title = "FAIL"
+})
+</script>

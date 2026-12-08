@@ -26,10 +26,11 @@ export const FOLD_OPEN_WAIT_FRAMES = 4
  * @param from - the height the roll starts from.
  * @param settle - whether the body is still growing by design, so waiting for
  *     it to rest would only delay the roll.
- * @param open - start the roll; only called once, from a frame's write phase.
- * @returns cancels the wait; the roll is not started afterwards.
+ * @param open - handed the content's height, once; called from a frame's write
+ *     phase. The caller decides whether there is anything to open.
+ * @returns cancels the wait; `open` is not called afterwards.
  */
-export function openWhenShaped(target: HTMLElement, from: number, settle: boolean, open: () => void): () => void {
+export function openWhenShaped(target: HTMLElement, from: number, settle: boolean, open: (contentHeight: number) => void): () => void {
   let cancelled = false
   /** The frame in flight; cancelling it also stops the chain. */
   let cancelFrame: (() => void) | null = null
@@ -37,16 +38,22 @@ export function openWhenShaped(target: HTMLElement, from: number, settle: boolea
     let height = 0
     cancelFrame = requestFrame({
       read() {
-        height = inPagePixels(target.getBoundingClientRect().height)
+        // The content's own height, not the box's. The caller holds the box at
+        // `from` for the length of this wait — otherwise the rows below the door
+        // are pushed down by a body that has not begun to roll yet, and jump back
+        // when it does, which is the flash a reader sees as the content below
+        // hopping. scrollHeight is unaffected by that held height.
+        height = inPagePixels(target.scrollHeight)
       },
       write() {
         cancelFrame = null
-        if (cancelled || height <= from) return
+        if (cancelled) return
         // A second reading that did not outgrow the first is a body at rest:
         // a tall one has its content, a short one has only its padding, and
-        // waiting longer would only delay the latter for nothing.
-        if (!settle || (height === previous && previous >= 0) || left <= 0) {
-          open()
+        // waiting longer would only delay the latter for nothing. A body with
+        // nothing to open reports itself too, so the caller can let go of the hold.
+        if (!settle || (height === previous && previous >= 0) || left <= 0 || height <= from) {
+          open(height)
           return
         }
         step(left - 1, height)

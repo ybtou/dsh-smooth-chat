@@ -15,13 +15,13 @@ import { createStreamSlide } from './stream-slide'
  * new flow blocks, so these moments need no hand-back; the hand-backs left are
  * the fold's and the reader's own return to the end (D40).
  *
- * @param options.foldOpening - whether that glide is growing a body, the only case the slide stands down for.
+ * @param options.foldBusy - whether a fold glide is animating a height right now.
  * @param options.submissionHeld - whether the reader's own message is still
  *     taking its place (see the composer's slide stand-down).
  * @returns teardown: the subscriptions go away.
  */
-export function createChatFollowGuard(options: { foldOpening: () => boolean, submissionHeld: () => boolean }) {
-  const { foldOpening, submissionHeld } = options
+export function createChatFollowGuard(options: { foldBusy: () => boolean, submissionHeld: () => boolean }) {
+  const { foldBusy, submissionHeld } = options
   const leaveOwner = joinScrollOwner()
 
   /** Whether the reader is reading up there right now (the owner's hold on the conversation). */
@@ -31,7 +31,7 @@ export function createChatFollowGuard(options: { foldOpening: () => boolean, sub
   }
 
   /** The stream slide, its size subscription and the door's hold mark (stream-slide.ts, D95). */
-  const slide = createStreamSlide({ foldOpening, submissionHeld, readerAway })
+  const slide = createStreamSlide({ foldBusy, submissionHeld, readerAway })
 
   const onRecords = (records: MutationRecord[]) => {
     for (const record of records) {

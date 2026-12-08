@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>fold flash: what the reader below the door sees while the wait runs</title>
+<style>
+  .col { display: flex; flex-direction: column; }
+  .header { height: 24px; }
+  .body { padding: 4px 0; }
+  .below { height: 40px; background: #333; }
+</style>
+<div id="root"></div>
+<script src="./fold-flash.js"></script>
+<script>
+const { openWhenShaped, FOLD_OPEN_WAIT_FRAMES } = window.Verify
+
+const cases = []
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+
+const run = async () => {
+  const col = document.createElement('div')
+  col.className = 'col'
+  const header = document.createElement('div')
+  header.className = 'header'
+  const below = document.createElement('div')
+  below.className = 'below'
+  col.append(header, below)
+  document.getElementById('root').append(col)
+  await frame()
+  const rest = below.getBoundingClientRect().top
+
+  // React inserts the body at its full height.
+  const body = document.createElement('div')
+  body.className = 'body'
+  body.textContent = '内容'.repeat(20)
+  col.insertBefore(body, below)
+
+  // The glide's own sequence: hold the door at the collapsed height, then let
+  // the wait measure the content across frames, then roll.
+  body.style.overflow = 'hidden'
+  body.style.boxSizing = 'border-box'
+  body.style.height = '0px'
+  body.style.paddingTop = '0px'
+  body.style.paddingBottom = '0px'
+  const pushes = []
+  let opened = false
+  const stop = openWhenShaped(body, 0, true, (contentHeight) => { opened = true; openedHeight = contentHeight })
+  let openedHeight = 0
+  for (let i = 0; i < FOLD_OPEN_WAIT_FRAMES + 2 && !opened; i += 1) {
+    pushes.push(Math.round((below.getBoundingClientRect().top - rest) * 10) / 10)
+    await frame()
+  }
+  stop()
+
+  cases.push({
+    name: 'the row below is never pushed down before the roll starts',
+    ok: pushes.every(push => Math.abs(push) < 0.5),
+    detail: `push per wait frame: ${pushes.join(', ')}px over ${pushes.length} frame(s)` + (pushes.every(p => Math.abs(p) < 0.5) ? '' : ' — this is the hop the reader sees'),
+  })
+  cases.push({
+    name: 'the wait still measures the content, not the held box',
+    ok: opened && openedHeight > 10,
+    detail: `measured ${openedHeight}px while the box was held at 0px`,
+  })
+
+  const failed = cases.filter(item => !item.ok)
+  window.__result = { total: cases.length, failed: failed.length, cases }
+  document.title = failed.length === 0 ? "PASS" : "FAIL"
+}
+run().catch(error => {
+  window.__result = { total: 1, failed: 1, cases: [{ name: "the run threw", ok: false, detail: String((error && error.stack) || error) }] }
+  document.title = "FAIL"
+})
+</script>

@@ -53,13 +53,14 @@ export interface StreamSlide {
  * animations it starts and ends, and the hold mark a door keeps on the column
  * while it rolls.
  *
+ * @param options.foldBusy - whether a fold glide is animating a height right now.
  * @param options.submissionHeld - whether the reader's own message is still
  *     taking its place (see the composer's slide stand-down).
  * @param options.readerAway - whether the reader is holding the conversation
  *     right now; the guard asks the same question, so the answer is handed in.
  */
-export function createStreamSlide(options: { foldOpening: () => boolean, submissionHeld: () => boolean, readerAway: () => boolean }): StreamSlide {
-  const { foldOpening, submissionHeld, readerAway } = options
+export function createStreamSlide(options: { foldBusy: () => boolean, submissionHeld: () => boolean, readerAway: () => boolean }): StreamSlide {
+  const { foldBusy, submissionHeld, readerAway } = options
   /** The flow column the slide reads growth from. */
   let column: HTMLElement | null = null
   /** Stops the size subscription on `column`. */
@@ -199,7 +200,17 @@ export function createStreamSlide(options: { foldOpening: () => boolean, submiss
     // lands that shrink in a single frame.
     if (!streaming() && !slide.running() && !settling()) { tally.refused.idle += 1; return false }
     if (readerAway()) { tally.refused.reader += 1; return false }
-    if (foldOpening()) { tally.refused.folding += 1; return false }
+    // Both directions of a roll, not just the opening one. A roll animates the
+    // target's HEIGHT, so it rewrites the host's pin on every frame of it, and a
+    // slide restarted every frame never gets to run: `from` is the carried
+    // distance plus that frame's write, and a carried distance that has not had a
+    // frame to shrink is the whole of the last one. Measured on a closing roll:
+    // 0.998 of the previous offset survives each frame, so twenty frames of
+    // twenty-pixel writes reach the carry ceiling — the column is drawn 320px off
+    // its place for the length of the roll and snaps back when it ends. The roll's
+    // own animation already moves that height smoothly; there is nothing here to
+    // smooth.
+    if (foldBusy()) { tally.refused.folding += 1; return false }
     // A shrink is the answer's own even when the mark has gone: the frame that
     // ends the stream still carries it, and the follow mark is dropped first.
     if (moved < 0) return true
@@ -280,7 +291,7 @@ export function createStreamSlide(options: { foldOpening: () => boolean, submiss
    * and the tail is still followed, so the pin's mark stands through the door.
    */
   const holdCheck = () => {
-    if (foldOpening() && !readerAway()) {
+    if (foldBusy() && !readerAway()) {
       // A door owns the height while it moves. A slide still carrying a distance
       // draws the column below its place, and the body the door is opening then
       // reaches past the bottom of that offset: the opened row overlaps what
@@ -308,7 +319,7 @@ export function createStreamSlide(options: { foldOpening: () => boolean, submiss
     const scroller = flow.closest(CONVERSATION_SCROLL_SELECTOR)
     if (scroller === null || flow.closest(FOLLOWING_TAIL_SELECTOR) === null) return
     if (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 0.5) return
-    if (foldOpening()) return
+    if (foldBusy()) return
     // New travel since the previous growth belongs to the reader and is kept.
     // Otherwise restore the position the previous growth actually ended at:
     // an older absolute record could belong to another layout epoch.

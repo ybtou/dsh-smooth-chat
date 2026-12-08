@@ -23,8 +23,7 @@ import type { Ui } from '../../core/feature'
  */
 export function install(_ctx: HostContext, ui: Ui) {
   const stopGuard = createChatFollowGuard({
-    // Only an opening roll needs the follow to stand down (glide/busy.ts).
-    foldOpening: () => ui.chatFold !== undefined && ui.chatFold !== null && ui.chatFold.isOpening(),
+    foldBusy: () => ui.chatFold !== undefined && ui.chatFold !== null && ui.chatFold.isBusy(),
     // The send flight owns the reader's entrance while it is installed: the
     // slide stands down exactly while the flight reads the row's own box. The
     // engine's submission window is the answer on a page without it.

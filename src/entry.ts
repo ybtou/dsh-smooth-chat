@@ -7,7 +7,10 @@ import { adoptSkin } from '@dsh-smooth-chat/engine/skin'
 import type { HostContext } from '@dsh-smooth-chat/engine/host'
 import { PACKAGE_NAME, QUIET_ATTR, READER_HOLD_ATTR, SKIN_CLASS_PREFIX, STYLE_STAMP_ATTR } from './constants'
 import { installChatMotion } from './core/install'
-import { motionReduced } from './core/motion'
+import { installMotionAttribute, motionReduced } from './core/motion'
+
+// Before the skin and the features: the stylesheet reads it on the first frame.
+installMotionAttribute()
 
 adoptSkin({
   packageName: PACKAGE_NAME,

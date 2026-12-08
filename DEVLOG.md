@@ -1,5 +1,30 @@
 # 开发日志
 
+## 0.5.32-dev — 2026-12-08 (branch `dev`)
+
+### 减少动态效果：样式表第一次听见了读者的系统设置
+
+`core/motion.ts` 的 `motionReduced()` 一直是 `return false`，注释写明是移植时的取舍——「the animation is always on」。这个答案只到得了引擎：折叠的入场是 `@starting-style` 加一条 `transition`，路径里没有一行脚本，所以系统开着「减少动态效果」时，展开体照样淡入、照样上移 2px。上游用 body 上的 `data-dsh-claude-motion="reduced"` 在 CSS 里挡，本仓没有这个属性（`git grep` 为空）。
+
+改动：
+
+```
+constants.ts     CHAT_MOTION_ATTR / MOTION_REDUCED
+core/motion.ts   motionReduced() 与 systemPrefersReducedMotion() 读系统设置；
+                 installMotionAttribute() 把答案写到 body，并跟随 matchMedia 变化
+entry.ts         在 adoptSkin 之前调用，首帧之前就写好
+fold-motion.css  两条入场规则加 :not([...="reduced"])；reason 窗口两条 reduced 规则
+```
+
+这样引擎的判据与样式表的判据读的是同一个答案，不会一个停一个动。
+
+### 规模与验证
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` **114/114**；`lib/client.js` 见下一次提交的对比。
+
+### 没验证到的
+
+没有真机确认：要打开系统的「减少动态效果」，看展开体是否还淡入、看 body 上是否出现 `data-dsh-claude-motion="reduced"`。另外这条把「动画永远开」这个既有决定反过来了——如果读者本来就不该有这个开关，这一条要回退。
 ## 0.5.31-dev — 2026-12-08 (branch `dev`)
 
 ### 折叠入场选择器换成上游的相邻兄弟形状（#570）

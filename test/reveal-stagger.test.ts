@@ -36,8 +36,10 @@ test('a small batch does not spread over a whole fade', () => {
 
 test('a batch too large for one step per character still fits one fade', () => {
   // Past the step count the gap shrinks below a step, because the batch has to
-  // finish inside one fade; the tail must not wait seconds.
-  for (const count of [32, 100, 500]) {
+  // finish inside one fade; the tail must not wait seconds. The first sample is
+  // derived from the step count, so raising the steps does not turn it into a
+  // batch that still gets a full step each.
+  for (const count of [CHAT_REVEAL_STEPS * 2, 100, 500]) {
     const step = revealStagger(count, CHAT_REVEAL_MS, STEP_MS)
     const span = step * (count - 1)
     assert.ok(step < STEP_MS, `a batch of ${count} kept a full step each`,

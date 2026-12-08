@@ -61,7 +61,15 @@ export const CHAT_REVEAL_RUN_ATTR = 'data-dsh-claude-reveal-run'
  * rather than fading. More than that draws steps the screen cannot show, and
  * every step is a `::highlight` rebuilt each frame.
  */
-export const CHAT_REVEAL_STEPS = 16
+/**
+ * How many opacities one fade is drawn in. A character is painted at the opacity
+ * of the step it was born in, so this is also how many distinct brightnesses the
+ * tail of an answer can show: a batch wider than this many characters shares
+ * steps, and its tail reads as bands rather than as characters. Sixteen bands
+ * put four characters in each of a burst's first batches (chat-tempo hands a
+ * burst over tens of characters a frame); thirty-two halve that.
+ */
+export const CHAT_REVEAL_STEPS = 32
 export const CHAT_REVEAL_MIN_OPACITY = 0
 export const CHAT_REVEAL_ALPHA_CURVE = 2
 export const CHAT_REVEAL_HIGHLIGHT_PREFIX = 'dsh-claude-tok-'

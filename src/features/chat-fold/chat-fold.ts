@@ -8,6 +8,7 @@ import { createProcessFold } from './process-fold'
 import { createProcessSummary } from './process-summary'
 import { createReasoningFold } from './reasoning-fold'
 import { createReasoningStream } from './reasoning-stream'
+import { installTurnReveal } from './turn-reveal'
 
 /*
  * Every fold behaviour, ported from dsh-claude-style's chat-fold: the glide a
@@ -28,6 +29,8 @@ export function install(_ctx: HostContext, ui: Ui) {
   // The reader's own pasted message folds at a cap, with a toggle under it.
   const messageFold = createMessageFold()
   const stopGlide = installChatFoldGlide()
+  // A turn's own row opens no body — the host un-hides its member rows instead.
+  const stopTurnReveal = installTurnReveal()
   ui.chatFold = { isBusy: isChatFoldBusy }
   return () => {
     delete ui.chatFold
@@ -37,6 +40,7 @@ export function install(_ctx: HostContext, ui: Ui) {
     summary.stop()
     messageFold.stop()
     stopGlide()
+    stopTurnReveal()
     document.body.removeAttribute(CHAT_FOLD_ATTR)
   }
 }

@@ -1,5 +1,69 @@
 # 开发日志
 
+## 0.5.33-dev — 2026-12-08 (branch `dev`)
+
+### 回合那一行「已完成，用时 2 分 25 秒」展开时也有进场了
+
+用户报：这一行展开没有动效，能不能也加上。
+
+### 先读宿主源码，确认它为什么没有
+
+`@deepseek-ai/dsh-client-ui-chat` 的 `lib/client.js` 里，这一行是一个 button：
+
+```js
+jsx('button', { 'data-turn-process': node.data.turn, 'data-open': open || void 0,
+               'aria-expanded': hasContent ? open : void 0,
+               onClick: () => turnProcess.setOpen(!open) })
+```
+
+它**不开一个 body**。同一个文件里每一行的外层 div 带着：
+
+```js
+'data-turn-process-member': processMember || void 0,
+'data-turn-process-hidden': processHidden || void 0,
+```
+
+而 `processHidden` 是：
+
+```js
+routedNode?.kind === 'turn-process' && foldCompleted && !foldable || foldable && processMember && !processOpen
+```
+
+也就是说，一整个回合的过程行**一直在文档里**，只靠 `data-turn-process-hidden` 这个属性被藏起来；读者按下那一行时，`processOpen` 变真，宿主在**同一次提交里**把这个属性从所有成员行上摘掉。
+
+这就解释了两件事：
+
+1. 为什么 `fold-glide.ts` 把 `[data-turn-process]` 放进 `FOLD_SKIPPED_CONTROL_SELECTOR`——它没有可以增长的外壳，高度滚动要么无从下手，要么得在一堆互不相干的 flow item 上凭空造一个。那条让位保持不动。
+2. 能动的只剩「到达」本身。
+
+### 改了什么
+
+```
+src/contracts/dom.ts                          TURN_PROCESS_HIDDEN_ATTRIBUTE = 'data-turn-process-hidden'
+src/features/chat-fold/turn-reveal.ts         新增：订阅该属性的移除，逐行给一次进场
+src/features/chat-fold/chat-fold.ts           在 glide 之后安装，teardown 一并收回
+src/features/chat-fold/chat-fold.manifest.ts  契约表登记 process.turn-hidden
+test/dom/turn-reveal.html                     夹具 5 条
+```
+
+进场用 WAAPI 画 `opacity 0→1` 与 `translate 0 -2px → 0 0`，时长取 `--dsh-claude-duration-stream-fade`（240ms），`fill: none`——动画结束把行交回它自己的样式。上浮 2px 这个数与 `fold-motion.css` 里 disclosure 入场用的是同一对，所以两种展开读起来是一套语言。
+
+只在**属性被摘掉**时动：属性被加上是折叠，宿在同一次提交里把行的布局也拿走了，没有可画的东西。
+
+### 量过但没改
+
+- **没有试着给 glide 放开这个控件。** 看完 `processHidden` 的表达式就能确定没有单一外壳；硬加一条高度滚动要么找不到目标元素，要么把几十个 flow item 一起 `contain` 住，代价远大于收益。这条判断写在 `turn-reveal.ts` 的模块注释里。
+- **24 行的上限是拍的，不是量的。** 夹具只证明「超过上限就一条动画都不发」，没有量「24 条 WAAPI 动画是否真的开始掉帧」。真机上长回合展开如果仍顿，这个数要往下调。
+
+### 规模与验证
+
+改了 4 个源文件、加 1 个模块、加 1 个夹具；`lib/client.js` 345176 → **346321** bytes（+1145）。
+
+typecheck 通过；`npm test` **74/74**；`npm run test:dom` 114 → **119/119**（新增 turn-reveal 5 条）；零引用导出 **0**；`check-host-contracts` 三版核对 **44 → 45 个标记齐**（新标记在 rc.5 / alpha.3 / alpha.4 都写）。
+
+### 没验证到的
+
+真机没看过。夹具是合成 DOM，宿主在真机上摘属性时是否一次提交摘完、`processWindowReady` 之类条件是否让某些行不带这个标记，都只有真机能回答。要确认：展开那一行，成员行应当淡着上浮两像素到位，而不是啪地出现。
 ## 0.5.32-dev — 2026-12-08 (branch `dev`)
 
 ### 输出跳来跳去：撤销「折叠窗口只看张开」

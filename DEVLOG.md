@@ -1,5 +1,45 @@
 # 开发日志
 
+## 0.5.28-dev — 2026-12-08 (branch `dev`)
+
+### 工具出现时平滑滚动偶发失效：折叠窗口被当成了「位置不归我管」
+
+用户报：工具出现时，平滑滚动偶发直接跳动。
+
+### 查到的判据错误
+
+`chat-fold/glide/busy.ts` 的 `markChatFoldBusy()` 只有一个调用者：`fold-glide.ts` 的 `foldRoll()`——**按下/自动滚动一个 disclosure 的高度**。而它会滚动位置的只有 `process-fold.ts`，那条路径根本不标 busy。
+
+也就是说 `foldBusy()` 的含义一直是「有门在动」，但跟随把它读成了「位置不归我管」，于是 `holdCheck()` 直接 `slide.stop()`、`slideWanted()` 直接拒绝。可那扇门**不写滚动位置**——宿主钉底写的位置，只有滑行在偿还。
+
+触发时机正好对得上：模型结束思考、开始调工具时，思考行 running→done 被自动滚合 → `foldRoll` 标 busy → 同一窗口里工具行挂上 → 滑行被拒 → 那一笔写入一帧落地。这就是「工具出现时偶发跳动」，偶发是因为要思考行恰好在那一刻滚合。
+
+### 改了什么
+
+把方向带进这个窗口：
+
+```
+glide/busy.ts        markChatFoldBusy(duration, opening) / keepChatFoldBusy(opening) / isChatFoldOpening()
+fold-glide.ts        foldRoll 用 to > from 判定方向；两处 foldKeepBusy 带上 growing / shrinking
+glide/wait.ts        foldKeepBusy(roll, opening) 透传
+core/feature.ts      ChatFoldHandle 去掉 isBusy，只留 isOpening
+chat-fold.ts         发布 isOpening
+chat-follow.ts       传 foldOpening
+follow-guard.ts      选项换成 foldOpening
+stream-slide.ts      三处「停下」判据从 foldBusy() 改成 foldOpening()
+```
+
+语义：**只有门在张开时才让位**——那时滑行把列画在下方，张开中的 body 会长过那个偏移，压住后面的内容（`c6e107e` 修的就是这个）。门在合上时不写位置，跟随继续偿还宿主那一笔，工具行落地才有滑行。
+
+`isBusy` 随之变死（全仓只剩它自己在用），按 §4 一并删除。
+
+### 规模与验证
+
+`lib/client.js` 338574 → **338964** bytes（+390）；typecheck 通过；`npm test` **74/74**；`npm run test:dom` **111/111**；零引用导出 0。
+
+### 没验证到的
+
+真机没看过。判据是读代码读出来的：`markChatFoldBusy` 的唯一调用者是 glide、而 glide 不写滚动位置，这两件事在源码里是确定的；「思考行滚合与工具行到达撞在同一窗口」是推断，要确认得在真机读 `window.__dshSmoothChatFollow.tally.refused.folding` 是否随跳动一起增长。
 ## 0.5.27-dev — 2026-12-07 (branch `dev`)
 
 ### 版本号带 dev 渠道标识
